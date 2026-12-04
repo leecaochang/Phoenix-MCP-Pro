@@ -11,9 +11,13 @@ from .edition_types import EDITION_PRO, EditionSpec
 from .pro.ownership import async_setup_ownership_check
 from .pro.split_hook import SPLIT_FILE_AUTHORING
 from .pro.tool_defs import (
-    CAP_FILE_WRITE, CAP_YAML_WRITE, CAPABILITIES, DELETE_ESPHOME_YAML, PATCH_YAML_CONFIG, RENAME_ESPHOME_DEVICE,
-    SET_ESPHOME_YAML, SET_YAML_CONFIG, TOOL_ANNOTATIONS, TOOL_DEFS, TOOL_EXAMPLES, WRITE_FILE,
+    ADD_ESPHOME_COMPONENT, CAP_FILE_WRITE, CAP_YAML_WRITE, CAPABILITIES, CREATE_ESPHOME_DEVICE, DELETE_ESPHOME_AUTOMATION,
+    DELETE_ESPHOME_YAML, PATCH_YAML_CONFIG, RENAME_ESPHOME_DEVICE, RESTORE_ESPHOME_VERSION, SET_ESPHOME_AUTOMATION,
+    SET_ESPHOME_SECRET, SET_ESPHOME_YAML, SET_YAML_CONFIG, TOOL_ANNOTATIONS, TOOL_DEFS, TOOL_EXAMPLES, WRITE_FILE,
 )
+
+_NEEDS_BUILDER = "needs a running Device Builder; Pro's own tests approve it against a fake one"
+_DEVICE_FILE = "an ESPHome device file; the device runs its old firmware until an install, which MESA judges"
 
 EDITION_SPEC = EditionSpec(
     name=EDITION_PRO,
@@ -23,7 +27,11 @@ EDITION_SPEC = EditionSpec(
     registration_module="pro.registration",
     async_setup=async_setup_ownership_check,
     versioned_resource_types=frozenset({"file", "yaml_config", "esphome_yaml"}),
-    builder_commands=frozenset({"devices/update_config", "devices/archive", "devices/rename"}),
+    builder_commands=frozenset({
+        "devices/update_config", "devices/archive", "devices/rename", "devices/add_component",
+        "automations/upsert", "automations/delete", "devices/create", "version_history/restore",
+        "config/set_secret",
+    }),
     recovery_caps=(CAP_FILE_WRITE, CAP_YAML_WRITE),
     tool_examples=TOOL_EXAMPLES,
     approval_seeds={
@@ -32,15 +40,27 @@ EDITION_SPEC = EditionSpec(
     },
     approval_sweep_exempt={
         PATCH_YAML_CONFIG: "needs the content_hash of a file read in the same Home Assistant run; Pro's own tests approve it",
-        SET_ESPHOME_YAML: "needs a running Device Builder; Pro's own tests approve it against a fake one",
-        DELETE_ESPHOME_YAML: "needs a running Device Builder; Pro's own tests approve it against a fake one",
-        RENAME_ESPHOME_DEVICE: "needs a running Device Builder; Pro's own tests approve it against a fake one",
+        SET_ESPHOME_YAML: _NEEDS_BUILDER,
+        DELETE_ESPHOME_YAML: _NEEDS_BUILDER,
+        RENAME_ESPHOME_DEVICE: _NEEDS_BUILDER,
+        ADD_ESPHOME_COMPONENT: _NEEDS_BUILDER,
+        SET_ESPHOME_AUTOMATION: _NEEDS_BUILDER,
+        DELETE_ESPHOME_AUTOMATION: _NEEDS_BUILDER,
+        CREATE_ESPHOME_DEVICE: _NEEDS_BUILDER,
+        RESTORE_ESPHOME_VERSION: _NEEDS_BUILDER,
+        SET_ESPHOME_SECRET: "runs only with the value an approver types; Pro's own tests approve it",
     },
     mesa_exempt_tools={
         WRITE_FILE: "a text file under www/, themes/ or custom_templates/; it actuates nothing",
         SET_YAML_CONFIG: "configuration.yaml or a file it includes; it actuates nothing",
         PATCH_YAML_CONFIG: "configuration.yaml or a file it includes; it actuates nothing",
-        SET_ESPHOME_YAML: "an ESPHome device file; the device runs its old firmware until an install, which MESA judges",
+        SET_ESPHOME_YAML: _DEVICE_FILE,
+        ADD_ESPHOME_COMPONENT: _DEVICE_FILE,
+        SET_ESPHOME_AUTOMATION: _DEVICE_FILE,
+        DELETE_ESPHOME_AUTOMATION: _DEVICE_FILE,
+        RESTORE_ESPHOME_VERSION: _DEVICE_FILE,
+        CREATE_ESPHOME_DEVICE: "a new ESPHome device file no device runs yet; installing it is judged by MESA",
+        SET_ESPHOME_SECRET: "a value in the ESPHome secrets.yaml; a device uses it only after an install, which MESA judges",
         DELETE_ESPHOME_YAML: "archives an ESPHome device file; the device and its entities are untouched",
     },
     mesa_exempt_actuators={

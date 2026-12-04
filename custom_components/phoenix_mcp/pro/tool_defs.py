@@ -20,7 +20,7 @@ CAPABILITIES = (
     # not parse stops Home Assistant from starting, so writing them is a system change.
     EditionCapability(CAP_YAML_WRITE, "system"),
     # A device file decides what the device's next build flashes, and a rename compiles and flashes
-    # it at once, so changing, archiving or renaming one is a system change.
+    # it at once, so changing, creating, restoring, archiving or renaming one is a system change.
     EditionCapability(CAP_ESPHOME_WRITE, "system"),
 )
 
@@ -30,6 +30,12 @@ PATCH_YAML_CONFIG = "patch_yaml_config"
 SET_ESPHOME_YAML = "set_esphome_yaml"
 DELETE_ESPHOME_YAML = "delete_esphome_yaml"
 RENAME_ESPHOME_DEVICE = "rename_esphome_device"
+ADD_ESPHOME_COMPONENT = "add_esphome_component"
+SET_ESPHOME_AUTOMATION = "set_esphome_automation"
+DELETE_ESPHOME_AUTOMATION = "delete_esphome_automation"
+CREATE_ESPHOME_DEVICE = "create_esphome_device"
+RESTORE_ESPHOME_VERSION = "restore_esphome_version"
+SET_ESPHOME_SECRET = "set_esphome_secret"
 
 _YAML_FILE = {
     "type": "string",
@@ -43,6 +49,32 @@ _PROTECTED_KEYS = (
     "use_x_forwarded_for, cors_allowed_origins, ip_ban_enabled and login_attempts_threshold; "
     "frontend: extra_module_url; lovelace: resources"
 )
+
+_AUTOMATION_LOCATION = {
+    "type": "object",
+    "description": (
+        "Where the automation is, as get_esphome_automations with existing true lists it. kind is "
+        "script {id}, interval {index}, component_on {component_id, trigger, index?}, component_action "
+        "{component_id, field}, device_on {trigger, index?}, light_effect {component_id, index} or "
+        "api_action {action_name}."
+    ),
+    "properties": {
+        "kind": {"type": "string", "description": "Location kind.", "enum": [
+            "script", "interval", "component_on", "component_action", "device_on", "light_effect", "api_action",
+        ]},
+        "id": {"type": "string", "description": "For script: the script's id."},
+        "index": {
+            "type": "integer", "minimum": 0,
+            "description": "For interval and light_effect, the list position; for component_on and device_on, the handler in a list of them.",
+        },
+        "component_id": {"type": "string", "description": "The component's id, for component_on, component_action and light_effect."},
+        "trigger": {"type": "string", "description": "The trigger, e.g. on_press or on_boot."},
+        "field": {"type": "string", "description": "For component_action: the action option, e.g. open_action."},
+        "action_name": {"type": "string", "description": "For api_action: the action's name."},
+    },
+    "required": ["kind"],
+    "additionalProperties": False,
+}
 
 TOOL_DEFS = (
     {
@@ -258,6 +290,170 @@ TOOL_DEFS = (
             "required": ["file", "new_name"],
         },
     },
+    {
+        "name": ADD_ESPHOME_COMPONENT,
+        "requires": "esphome_builder",
+        "description": (
+            "Add one component block to an existing ESPHome device YAML file, the way the Device "
+            "Builder's Add component dialog does: it merges the block into the right place (under an "
+            "existing sensor: list, for example). Look the component up with get_esphome_component first: component_id is its id "
+            "(e.g. sensor.dht, i2c, or a featured id) and fields holds its options by key. A "
+            "credential cannot be written inline: give such an option as \"!secret <name>\" for a name "
+            "in defined_secrets. A component the file already has, or a block whose id is already "
+            "used, adds nothing and is refused. The file is saved only while it still holds what was "
+            "previewed, so a change made meanwhile refuses the write. This does NOT flash the device: "
+            "it keeps running its current firmware until a build is installed. Needs the Device "
+            "Builder add-on. The result's content_hash is get_esphome_yaml's for the saved file."
+        ),
+        "caps": [CAP_ESPHOME_WRITE, "cap_esphome_yaml"],
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file": {"type": "string", "description": "Device YAML filename as get_esphome_yaml lists it, e.g. living-room.yaml."},
+                "component_id": {"type": "string", "description": "Component id from get_esphome_component, e.g. sensor.dht."},
+                "fields": {
+                    "type": "object",
+                    "description": "Optional. The component's options by key, e.g. {\"pin\": \"GPIO4\", \"model\": \"DHT22\"}.",
+                },
+            },
+            "required": ["file", "component_id"],
+        },
+    },
+    {
+        "name": SET_ESPHOME_AUTOMATION,
+        "requires": "esphome_builder",
+        "description": (
+            "Add or replace one automation in an ESPHome device YAML file: a script, an interval, a "
+            "component trigger such as a button's on_press, a device trigger such as on_boot, a light "
+            "effect or an API action. location says where; get_esphome_automations with existing true "
+            "lists each automation's location, and a location that holds none adds a new one there. "
+            "automation is the structured form {trigger_id, trigger_params, actions}, built from the "
+            "building blocks get_esphome_automations describes; the Device Builder writes the YAML. "
+            "Replacing an automation that changed since "
+            "it was listed, or a file that changed meanwhile, is refused. A credential written inline "
+            "is refused: keep it in the ESPHome secrets.yaml. This does NOT flash the device: it keeps running its "
+            "current firmware until a build is installed. Needs the Device Builder add-on."
+        ),
+        "caps": [CAP_ESPHOME_WRITE, "cap_esphome_yaml"],
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file": {"type": "string", "description": "Device YAML filename as get_esphome_yaml lists it."},
+                "location": _AUTOMATION_LOCATION,
+                "automation": {
+                    "type": "object",
+                    "description": (
+                        "The automation's structured form: trigger_id (omit for script and interval), "
+                        "trigger_params and actions, each action {action_id, params, children}."
+                    ),
+                    "properties": {
+                        "trigger_id": {"type": "string", "description": "The trigger's id; omitted for script and interval."},
+                        "trigger_params": {"type": "object", "description": "The trigger's options by key."},
+                        "actions": {
+                            "type": "array", "items": {"type": "object"},
+                            "description": "The actions in order, each {action_id, params, children}.",
+                        },
+                    },
+                    "additionalProperties": False,
+                },
+            },
+            "required": ["file", "location", "automation"],
+        },
+    },
+    {
+        "name": DELETE_ESPHOME_AUTOMATION,
+        "requires": "esphome_builder",
+        "description": (
+            "Remove one automation from an ESPHome device YAML file. location is as get_esphome_automations "
+            "with existing true lists it. An automation "
+            "or file that changed since it was listed is refused. This does NOT flash the device: it keeps "
+            "running its current firmware until a build is installed. Needs the Device Builder add-on."
+        ),
+        "caps": [CAP_ESPHOME_WRITE, "cap_esphome_yaml"],
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file": {"type": "string", "description": "Device YAML filename as get_esphome_yaml lists it."},
+                "location": _AUTOMATION_LOCATION,
+            },
+            "required": ["file", "location"],
+        },
+    },
+    {
+        "name": CREATE_ESPHOME_DEVICE,
+        "requires": "esphome_builder",
+        "description": (
+            "Create a new ESPHome device YAML file with the Device Builder's new-device wizard, named "
+            "<name>.yaml. Give board_id (from get_esphome_board) to start from that board's template; "
+            "without it the wizard writes a minimal ESP32 configuration. The wizard generates a new API "
+            "encryption key (never shown to you) and takes Wi-Fi from the ESPHome secrets.yaml; Wi-Fi "
+            "credentials are never passed here. A name already in use is refused. If an adopted "
+            "device already goes by that name, this needs write access to it. Nothing is flashed: "
+            "the first install onto new hardware is done from the Device Builder over USB. Needs the "
+            "Device Builder add-on."
+        ),
+        "caps": [CAP_ESPHOME_WRITE, "cap_esphome_yaml"],
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": (
+                        "Device name and file name: lowercase letters, digits and hyphens, not starting or "
+                        "ending with a hyphen, 31 characters or fewer."
+                    ),
+                },
+                "friendly_name": {"type": "string", "description": "Optional. Name shown in Home Assistant, up to 120 bytes."},
+                "board_id": {"type": "string", "description": "Optional. Board id from get_esphome_board."},
+            },
+            "required": ["name"],
+        },
+    },
+    {
+        "name": RESTORE_ESPHOME_VERSION,
+        "requires": "esphome_builder",
+        "description": (
+            "Put an ESPHome device YAML file back to a version from the Device Builder's history. sha is "
+            "a commit id get_esphome_history lists for the file; read the version or its diff there "
+            "first. A "
+            "file that no longer exists is created again, which needs write access to the devices it "
+            "names. The Device Builder takes no guard for a restore, so Phoenix compares the file just "
+            "before sending it: a change made meanwhile refuses the restore, and one landing in the "
+            "moment after that check is overwritten but stays in the Device Builder's history. This "
+            "does NOT flash the device: it keeps running its current firmware until a build is "
+            "installed. Needs the Device Builder add-on."
+        ),
+        "caps": [CAP_ESPHOME_WRITE, "cap_esphome_yaml"],
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file": {"type": "string", "description": "Device YAML filename, as get_esphome_history names it."},
+                "sha": {"type": "string", "description": "Commit id from get_esphome_history's version list."},
+            },
+            "required": ["file", "sha"],
+        },
+    },
+    {
+        "name": SET_ESPHOME_SECRET,
+        "requires": "esphome_builder",
+        "description": (
+            "Ask the operator to store one value in the ESPHome secrets.yaml, such as a Wi-Fi password or an "
+            "API key, so device files can refer to it as !secret <name>. You give only the name: the operator "
+            "types the value when approving, so every call waits for a person, and you never see the value. "
+            "By default only a new name is added; set overwrite true to replace the value of a name already "
+            "in defined_secrets, which cannot be undone. Needs the Device Builder add-on."
+        ),
+        "caps": [CAP_ESPHOME_WRITE, "cap_esphome_yaml"],
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Secret name: a letter or underscore, then letters, digits or underscores, at most 64 characters, e.g. wifi_password."},
+                "overwrite": {"type": "boolean", "description": "Optional. True replaces the value of an existing name. Defaults to false."},
+            },
+            "required": ["name"],
+            "additionalProperties": False,
+        },
+    },
 )
 
 _WRITE_HINTS = {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False}
@@ -269,6 +465,15 @@ TOOL_ANNOTATIONS = MappingProxyType({
     SET_ESPHOME_YAML: _WRITE_HINTS,
     DELETE_ESPHOME_YAML: _WRITE_HINTS,
     RENAME_ESPHOME_DEVICE: {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False},
+    # A second identical add finds the block present and is refused.
+    ADD_ESPHOME_COMPONENT: {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False},
+    SET_ESPHOME_AUTOMATION: _WRITE_HINTS,
+    DELETE_ESPHOME_AUTOMATION: _WRITE_HINTS,
+    # Creating never replaces anything: a name in use is refused.
+    CREATE_ESPHOME_DEVICE: {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
+    RESTORE_ESPHOME_VERSION: _WRITE_HINTS,
+    # Adding a name that exists is refused, and a replacement cannot be undone.
+    SET_ESPHOME_SECRET: {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False},
 })
 
 TOOL_EXAMPLES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
@@ -288,4 +493,15 @@ TOOL_EXAMPLES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     },
     DELETE_ESPHOME_YAML: {"file": "old-plug.yaml"},
     RENAME_ESPHOME_DEVICE: {"file": "living-room.yaml", "new_name": "lounge", "new_friendly_name": "Lounge"},
+    ADD_ESPHOME_COMPONENT: {"file": "living-room.yaml", "component_id": "sensor.dht",
+                            "fields": {"pin": "GPIO4", "model": "DHT22"}},
+    SET_ESPHOME_AUTOMATION: {
+        "file": "living-room.yaml", "location": {"kind": "component_on", "component_id": "button1", "trigger": "on_press"},
+        "automation": {"trigger_id": "on_press", "trigger_params": {},
+                       "actions": [{"action_id": "light.toggle", "params": {"id": "ceiling"}}]},
+    },
+    DELETE_ESPHOME_AUTOMATION: {"file": "living-room.yaml", "location": {"kind": "script", "id": "blink"}},
+    CREATE_ESPHOME_DEVICE: {"name": "garage-sensor", "friendly_name": "Garage sensor", "board_id": "esp32-c3-devkitm-1"},
+    RESTORE_ESPHOME_VERSION: {"file": "living-room.yaml", "sha": "3f9c2e1a7b4d"},
+    SET_ESPHOME_SECRET: {"name": "garage_api_key"},
 })

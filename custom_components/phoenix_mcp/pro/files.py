@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from collections.abc import Callable
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util.file import write_utf8_file_atomic
@@ -66,7 +67,7 @@ def _remove_file(target: str) -> None:
     os.remove(target)
 
 
-def file_snapshot(rel: str, content: str | None) -> dict:
+def file_snapshot(rel: str, content: str | None, snapshot_type: str = SNAPSHOT_TYPE) -> dict:
     """The recovery snapshot of one file; refuses text holding a credential, naming its line."""
     if content is not None and redact_secrets_in_text(content, reader=False) != content:
         line = next((number for number, text in enumerate(content.splitlines(), 1)
@@ -76,7 +77,7 @@ def file_snapshot(rel: str, content: str | None) -> dict:
             f"The file {rel} holds credential-shaped text{where}, so its recovery snapshot cannot be "
             "kept safely. Move the value to secrets.yaml first.")
     return safe_snapshot({
-        "snapshot_type": SNAPSHOT_TYPE, "schema": 1, "resource_id": rel,
+        "snapshot_type": snapshot_type, "schema": 1, "resource_id": rel,
         "exists": content is not None, "content": content,
     }) or {}
 
@@ -225,14 +226,18 @@ async def _execute_write_file(
 async def apply_file(
     hass: HomeAssistant, data: PhoenixData, access_key: AccessKeyRecord, target: str, rel: str,
     before: str | None, content: str | None, operation: str, *, source: dict | None = None,
+    snapshot_type: str = SNAPSHOT_TYPE, writer: Callable[[str, str], None] = _write_text,
 ) -> tuple[dict, str, str]:
-    """Write (or, with content None, delete) one file as a recovery transaction, verified by read-back."""
-    resource = f"{SNAPSHOT_TYPE}:{rel}"
+    """Write (or, with content None, delete) one file as a recovery transaction, verified by read-back.
+
+    `snapshot_type` names the recovery record family and `writer` the primitive that replaces the file.
+    """
+    resource = f"{snapshot_type}:{rel}"
     recovery = data.config_recovery
     sent = None
     try:
-        before_snapshot = file_snapshot(rel, before)
-        expected = file_snapshot(rel, content)
+        before_snapshot = file_snapshot(rel, before, snapshot_type)
+        expected = file_snapshot(rel, content, snapshot_type)
     except ConfigurationRecoveryError as exc:
         return _tool_refused_before_write(f"{exc}{_NOT_OVERRIDABLE}"), "invalid_request", operation
     try:
@@ -250,7 +255,7 @@ async def apply_file(
                 sent = rid
                 try:
                     if content is not None:
-                        await hass.async_add_executor_job(_write_text, target, content)
+                        await hass.async_add_executor_job(writer, target, content)
                     elif before is not None:
                         await hass.async_add_executor_job(_remove_file, target)
                 except OSError:
@@ -271,7 +276,7 @@ async def apply_file(
                         "message": "The file was written but reads back differently; do not retry automatically.",
                     }), "invalid_request", f"file:{rel}"
                 await recovery.mark(rid, "verified", observed_hash=content_hash(observed or ""))
-                await recovery.set_source(rid, file_snapshot(rel, observed))
+                await recovery.set_source(rid, file_snapshot(rel, observed, snapshot_type))
             finally:
                 recovery.leave(rid)
     except AuthorityChangedError:

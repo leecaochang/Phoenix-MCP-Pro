@@ -1,0 +1,25 @@
+name: Hassfest
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# The job only reads the checkout and reports a result. The build itself and the
+# test suites run before each commit, against the Phoenix MCP commit that
+# PROVENANCE.json names.
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Hassfest validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Hassfest
+        uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235

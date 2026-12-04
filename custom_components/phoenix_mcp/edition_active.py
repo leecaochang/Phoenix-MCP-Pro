@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from .edition_types import EDITION_PRO, EditionSpec
 from .pro.ownership import async_setup_ownership_check
+from .pro.split_hook import SPLIT_FILE_AUTHORING
 from .pro.tool_defs import (
     CAP_FILE_WRITE, CAP_YAML_WRITE, CAPABILITIES, DELETE_ESPHOME_YAML, PATCH_YAML_CONFIG, RENAME_ESPHOME_DEVICE,
     SET_ESPHOME_YAML, SET_YAML_CONFIG, TOOL_ANNOTATIONS, TOOL_DEFS, TOOL_EXAMPLES, WRITE_FILE,
@@ -49,5 +50,12 @@ EDITION_SPEC = EditionSpec(
         ("pro.files", "_write_text"): "writes a file under www/, themes/ or custom_templates/ for write_file",
         ("pro.files", "_remove_file"): "deletes a file write_file created, when its recovery restores the absence",
         ("pro.yaml_files", "_write_text"): "replaces configuration.yaml or a YAML file it includes, for the YAML write tools",
+        ("pro.split_authoring", "rewrite_hand_written_file"):
+            "replaces a hand-written automation, script or scene file that holds one entry or body",
+        ("pro.split_authoring", "unlink_hand_written_file"):
+            "removes an include-folder file that held one deleted automation, script or scene",
+        ("pro.split_authoring", "create_hand_written_file"):
+            "writes a new automation, script or scene file into a folder configuration.yaml includes",
     },
+    authoring=SPLIT_FILE_AUTHORING,
 )

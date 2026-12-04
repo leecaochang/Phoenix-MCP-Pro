@@ -1,0 +1,49 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Phoenix MCP を設定します。同時に設定できるインスタンスは一つだけです。"
+      }
+    },
+    "abort": {
+      "already_configured": "Phoenix MCP はすでに設定されています。",
+      "single_instance_allowed": "Phoenix MCP はすでに設定されています。"
+    },
+    "create_entry": {
+      "default": "サイドバーの Phoenix MCP パネルでアクセスキーを管理してください。このパネルは管理者にのみ表示されます。"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "ステータス",
+        "state": {
+          "active": "有効",
+          "expired": "期限切れ",
+          "revoked": "取り消し済み"
+        }
+      },
+      "request_count": {
+        "name": "リクエスト数"
+      },
+      "denied_count": {
+        "name": "アクセス拒否数"
+      },
+      "rate_limit_hits": {
+        "name": "レート制限到達回数"
+      },
+      "last_access": {
+        "name": "最終アクセス"
+      },
+      "expires_in": {
+        "name": "有効期限まで"
+      }
+    }
+  },
+  "issues": {
+    "marketplace_owns_folder": {
+      "title": "Marketplace がまだ Marketplace エディションを管理しています",
+      "description": "Marketplace は Phoenix MCP の Marketplace エディションをフォルダーの所有者として記録しているため、次の更新で Phoenix MCP Pro が置き換えられます。Marketplace で Phoenix MCP をアンインストールし、Phoenix MCP Pro のリポジトリを追加してインストールし、Home Assistant を再起動してください。アクセスキーと設定はそのまま残ります。"
+    }
+  }
+}

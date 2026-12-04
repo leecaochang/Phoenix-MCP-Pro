@@ -1,0 +1,49 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Phoenix MCP è già configurato.",
+      "single_instance_allowed": "Phoenix MCP è già configurato."
+    },
+    "create_entry": {
+      "default": "Usa il pannello di Phoenix MCP nella barra laterale per gestire le tue chiavi di accesso. Il pannello è visibile solo agli amministratori."
+    },
+    "step": {
+      "user": {
+        "description": "Configura Phoenix MCP. È possibile configurare una sola istanza alla volta."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Stato",
+        "state": {
+          "active": "Attivo",
+          "expired": "Scaduto",
+          "revoked": "Revocato"
+        }
+      },
+      "request_count": {
+        "name": "Numero di richieste"
+      },
+      "denied_count": {
+        "name": "Numero di rifiuti"
+      },
+      "rate_limit_hits": {
+        "name": "Limite di frequenza raggiunto"
+      },
+      "last_access": {
+        "name": "Ultimo accesso"
+      },
+      "expires_in": {
+        "name": "Scade tra"
+      }
+    }
+  },
+  "issues": {
+    "marketplace_owns_folder": {
+      "title": "Il Marketplace segue ancora l'edizione Marketplace",
+      "description": "Il Marketplace registra l'edizione Marketplace di Phoenix MCP come proprietaria della sua cartella, quindi il suo prossimo aggiornamento sostituisce Phoenix MCP Pro. Nel Marketplace, disinstalla Phoenix MCP, aggiungi il repository di Phoenix MCP Pro, installalo e riavvia Home Assistant. Le chiavi di accesso e le impostazioni restano."
+    }
+  }
+}

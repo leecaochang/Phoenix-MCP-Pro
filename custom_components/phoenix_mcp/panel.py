@@ -1,0 +1,243 @@
+"""Panel registration for the Phoenix MCP admin UI."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+from homeassistant.components.frontend import (
+    add_extra_js_url,
+    async_register_built_in_panel,
+    async_remove_panel,
+    remove_extra_js_url,
+)
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.const import __version__ as HA_VERSION
+from homeassistant.core import HomeAssistant
+
+from .const import DOMAIN, FRONTEND_URL_PATH, MESA_INJECT_MIN_HA
+
+_LOGGER = logging.getLogger(__name__)
+
+_FRONTEND_DIR = Path(__file__).parent / "frontend"
+_JS_FILE = _FRONTEND_DIR / "phoenix-mcp-panel.js"
+_PANEL_URL = FRONTEND_URL_PATH
+_JS_URL = f"{_PANEL_URL}/phoenix-mcp-panel.js"
+_PANEL_KEY = "phoenix-mcp"
+_STATIC_REGISTERED_KEY = "phoenix_mcp_static_registered"
+_PANEL_REGISTERED_KEY = "phoenix_mcp_panel_registered"
+
+# Optional in-context profile injector (mesa_inject_enabled). Served from the same
+# static dir as the panel, but loaded on EVERY HA page via the frontend extra-module
+# mechanism (admin-gated and feature-detected in JS), not as a panel.
+_INJECT_JS_FILE = _FRONTEND_DIR / "phoenix-mcp-inject.js"
+_INJECT_JS_URL = f"{_PANEL_URL}/phoenix-mcp-inject.js"
+_INJECT_REGISTERED_URL_KEY = "phoenix_mcp_inject_registered_url"
+
+# Optional global Agent Chat window (agentcli_global). Same extra-module mechanism
+# as the MESA injector: loaded on every HA page so the chat window can float over
+# the whole HA UI and its Shift+A shortcut works there. It self-disables (falling
+# back to the panel-only window) when injection is not
+# supported. Independent of the kill switch here; the panel gates showing it.
+_AGENTCHAT_JS_FILE = _FRONTEND_DIR / "phoenix-mcp-agentchat.js"
+_AGENTCHAT_JS_URL = f"{_PANEL_URL}/phoenix-mcp-agentchat.js"
+_AGENTCHAT_REGISTERED_URL_KEY = "phoenix_mcp_agentchat_registered_url"
+
+
+def _js_url_with_cache_bust() -> str:
+    """Append the bundle's mtime as a query param, in the executor; rebuilds bust the cache."""
+    try:
+        return f"{_JS_URL}?v={int(_JS_FILE.stat().st_mtime)}"
+    except OSError:
+        return _JS_URL
+
+
+async def async_register_phoenix_panel(hass: HomeAssistant) -> None:
+    """Register the static frontend bundle and the Lovelace panel.
+
+    Safe to call on re-setup: removes any stale panel entry before registering.
+    Static path registration is skipped silently if already registered.
+    """
+    if not hass.data.get(_STATIC_REGISTERED_KEY):
+        await hass.http.async_register_static_paths([
+            StaticPathConfig(url_path=_PANEL_URL, path=str(_FRONTEND_DIR), cache_headers=False)
+        ])
+        hass.data[_STATIC_REGISTERED_KEY] = True
+
+    if hass.data.get(_PANEL_REGISTERED_KEY):
+        async_remove_panel(hass, _PANEL_KEY)
+
+    js_url = await hass.async_add_executor_job(_js_url_with_cache_bust)
+
+    async_register_built_in_panel(
+        hass=hass,
+        component_name="custom",
+        # The brand mark, Latin in every language: Home Assistant keeps its own
+        # name untranslated in its zh-Hans strings, and several places name this
+        # integration in HA's own UI where it cannot be localized.
+        sidebar_title="Phoenix MCP",
+        sidebar_icon="mdi:star-four-points",
+        frontend_url_path=_PANEL_KEY,
+        require_admin=True,
+        config={
+            "_panel_custom": {
+                "name": "phoenix-mcp-panel",
+                "js_url": js_url,
+            }
+        },
+    )
+    hass.data[_PANEL_REGISTERED_KEY] = True
+
+
+def remove_phoenix_panel(hass: HomeAssistant) -> None:
+    """Remove the panel if it was registered in this HA run."""
+    if hass.data.pop(_PANEL_REGISTERED_KEY, False):
+        async_remove_panel(hass, _PANEL_KEY)
+
+
+def _module_url_with_cache_bust(path: Path, url: str) -> str:
+    """Match the build's module graph revision; old bundles fall back to mtime."""
+    try:
+        revision = path.with_name(f"{path.name}.version").read_text(encoding="ascii").strip()
+        if len(revision) == 10 and all(char in "0123456789abcdef" for char in revision):
+            return f"{url}?v={revision}"
+    except (OSError, UnicodeError):
+        pass
+    try:
+        return f"{url}?v={int(path.stat().st_mtime)}"
+    except OSError:
+        return url
+
+
+def _inject_url_with_cache_bust() -> str:
+    """Return the injector entry URL used by all imports in its build graph."""
+    return _module_url_with_cache_bust(_INJECT_JS_FILE, _INJECT_JS_URL)
+
+
+def _inject_version_ok() -> bool:
+    """Return whether the running HA is at or above the injector feature baseline.
+
+    Fails open when the version cannot be parsed: the in-page feature detection self-disables,
+    and this gate is no safety boundary.
+    """
+    try:
+        # Local: ships with an optional component, not with this integration.
+        from awesomeversion import AwesomeVersion
+
+        return AwesomeVersion(HA_VERSION) >= AwesomeVersion(MESA_INJECT_MIN_HA)
+    except Exception:  # version parsing must never disable the feature outright
+        return True
+
+
+async def async_sync_mesa_inject(hass: HomeAssistant) -> None:
+    """Add or remove the in-context profile injector module to match settings.
+
+    Idempotent. Gated on mesa_inject_enabled and a soft HA-version baseline, never the kill
+    switch.
+    """
+    data = hass.data.get(DOMAIN)
+    if data is None:
+        return
+    enabled = data.store.get_settings().mesa_inject_enabled and _inject_version_ok()
+    prior = hass.data.get(_INJECT_REGISTERED_URL_KEY)
+
+    if not enabled:
+        if prior:
+            _remove_all_module_urls(hass, _INJECT_JS_URL)
+            _safe_remove_inject_url(hass, prior)
+            hass.data.pop(_INJECT_REGISTERED_URL_KEY, None)
+        return
+
+    url = await hass.async_add_executor_job(_inject_url_with_cache_bust)
+    if hass.data.get(DOMAIN) is not data or getattr(data, "shutting_down", False) is True:
+        return  # unloaded while the URL was built; registering now would outlive the entry
+    prior = hass.data.get(_INJECT_REGISTERED_URL_KEY)
+    if prior == url:
+        return  # already current
+    # Remove every prior inject URL (tracked or orphaned) before adding, so HA only
+    # ever holds one phoenix-mcp-inject module and a full reload cannot start two instances.
+    _remove_all_module_urls(hass, _INJECT_JS_URL)
+    if prior:
+        _safe_remove_inject_url(hass, prior)
+    add_extra_js_url(hass, url)  # es5=False: loaded as an ES module
+    hass.data[_INJECT_REGISTERED_URL_KEY] = url
+
+
+def remove_mesa_inject(hass: HomeAssistant) -> None:
+    """Remove the injector module URL on unload, if registered."""
+    prior = hass.data.pop(_INJECT_REGISTERED_URL_KEY, None)
+    if prior:
+        _safe_remove_inject_url(hass, prior)
+
+
+def _safe_remove_inject_url(hass: HomeAssistant, url: str) -> None:
+    try:
+        remove_extra_js_url(hass, url)
+    except Exception:  # removal is best-effort; never block teardown
+        _LOGGER.debug("Phoenix MCP: failed to remove inject module URL %s", url, exc_info=True)
+
+
+def _remove_all_module_urls(hass: HomeAssistant, base_url: str) -> None:
+    """Remove every registered module URL for ``base_url``, whatever its cache-bust value; never raises.
+
+    Two copies of one module would run as competing instances. If the set cannot be read,
+    callers still remove their tracked URL.
+    """
+    try:
+        # Local: optional component, imported only when this path runs.
+        from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
+
+        registered = hass.data.get(DATA_EXTRA_MODULE_URL)
+        if not registered:
+            return
+        stale = [
+            u for u in registered.urls
+            if u == base_url or u.startswith(f"{base_url}?")
+        ]
+        for u in stale:
+            _safe_remove_inject_url(hass, u)
+    except Exception:  # introspection is best-effort
+        _LOGGER.debug("Phoenix MCP: module URL sweep for %s failed", base_url, exc_info=True)
+
+
+def _agentchat_url_with_cache_bust() -> str:
+    """Return the Agent Chat entry URL shared with its lazy module imports."""
+    return _module_url_with_cache_bust(_AGENTCHAT_JS_FILE, _AGENTCHAT_JS_URL)
+
+
+async def async_sync_agentchat_inject(hass: HomeAssistant) -> None:
+    """Add or remove the global Agent Chat window module to match settings.
+
+    Idempotent. Gated on agentcli_global and the injector's HA baseline, not the kill switch.
+    """
+    data = hass.data.get(DOMAIN)
+    if data is None:
+        return
+    enabled = data.store.get_settings().agentcli_global and _inject_version_ok()
+    prior = hass.data.get(_AGENTCHAT_REGISTERED_URL_KEY)
+
+    if not enabled:
+        if prior:
+            _remove_all_module_urls(hass, _AGENTCHAT_JS_URL)
+            _safe_remove_inject_url(hass, prior)
+            hass.data.pop(_AGENTCHAT_REGISTERED_URL_KEY, None)
+        return
+
+    url = await hass.async_add_executor_job(_agentchat_url_with_cache_bust)
+    if hass.data.get(DOMAIN) is not data or getattr(data, "shutting_down", False) is True:
+        return  # unloaded while the URL was built; registering now would outlive the entry
+    prior = hass.data.get(_AGENTCHAT_REGISTERED_URL_KEY)
+    if prior == url:
+        return
+    _remove_all_module_urls(hass, _AGENTCHAT_JS_URL)
+    if prior:
+        _safe_remove_inject_url(hass, prior)
+    add_extra_js_url(hass, url)  # es5=False: loaded as an ES module
+    hass.data[_AGENTCHAT_REGISTERED_URL_KEY] = url
+
+
+def remove_agentchat_inject(hass: HomeAssistant) -> None:
+    """Remove the Agent Chat module URL on unload, if registered."""
+    prior = hass.data.pop(_AGENTCHAT_REGISTERED_URL_KEY, None)
+    if prior:
+        _safe_remove_inject_url(hass, prior)

@@ -1,0 +1,49 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Phoenix MCP 已設定。",
+      "single_instance_allowed": "Phoenix MCP 已設定。"
+    },
+    "create_entry": {
+      "default": "請在側邊欄的 Phoenix MCP 面板中管理您的存取金鑰。此面板僅向管理員顯示。"
+    },
+    "step": {
+      "user": {
+        "description": "設定 Phoenix MCP。同一時間只能設定一個實例。"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "狀態",
+        "state": {
+          "active": "有效",
+          "expired": "已過期",
+          "revoked": "已撤銷"
+        }
+      },
+      "request_count": {
+        "name": "請求數"
+      },
+      "denied_count": {
+        "name": "拒絕存取次數"
+      },
+      "rate_limit_hits": {
+        "name": "觸發速率限制次數"
+      },
+      "last_access": {
+        "name": "上次存取"
+      },
+      "expires_in": {
+        "name": "距到期"
+      }
+    }
+  },
+  "issues": {
+    "marketplace_owns_folder": {
+      "title": "Marketplace 仍在追蹤 Marketplace 發行版",
+      "description": "Marketplace 將 Phoenix MCP 的 Marketplace 發行版記錄為其資料夾的擁有者，因此它的下一次更新會取代 Phoenix MCP Pro。請在 Marketplace 中解除安裝 Phoenix MCP，新增 Phoenix MCP Pro 儲存庫並安裝，然後重新啟動 Home Assistant。你的存取金鑰和設定都會保留。"
+    }
+  }
+}

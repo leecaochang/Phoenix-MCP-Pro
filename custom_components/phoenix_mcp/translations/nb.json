@@ -1,0 +1,49 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Phoenix MCP er allerede konfigurert.",
+      "single_instance_allowed": "Phoenix MCP er allerede konfigurert."
+    },
+    "create_entry": {
+      "default": "Bruk Phoenix MCP-panelet i sidepanelet til å administrere tilgangsnøklene dine. Panelet vises bare for administratorer."
+    },
+    "step": {
+      "user": {
+        "description": "Sett opp Phoenix MCP. Bare én forekomst kan konfigureres om gangen."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "active": "Aktiv",
+          "expired": "Utløpt",
+          "revoked": "Tilbakekalt"
+        }
+      },
+      "request_count": {
+        "name": "Antall forespørsler"
+      },
+      "denied_count": {
+        "name": "Antall avvist"
+      },
+      "rate_limit_hits": {
+        "name": "Hastighetsbegrensning nådd"
+      },
+      "last_access": {
+        "name": "Siste tilgang"
+      },
+      "expires_in": {
+        "name": "Utløper om"
+      }
+    }
+  },
+  "issues": {
+    "marketplace_owns_folder": {
+      "title": "Marketplace følger fortsatt Marketplace-utgaven",
+      "description": "Marketplace registrerer Marketplace-utgaven av Phoenix MCP som eier av mappen, så neste oppdatering erstatter Phoenix MCP Pro. Avinstaller Phoenix MCP i Marketplace, legg til Phoenix MCP Pro-repositoriet, installer det og start Home Assistant på nytt. Tilgangsnøklene og innstillingene dine beholdes."
+    }
+  }
+}

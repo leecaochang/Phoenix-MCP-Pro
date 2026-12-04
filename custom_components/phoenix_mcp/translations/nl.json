@@ -1,0 +1,49 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Stel Phoenix MCP in. Er kan slechts één instantie tegelijk worden geconfigureerd."
+      }
+    },
+    "abort": {
+      "already_configured": "Phoenix MCP is al geconfigureerd.",
+      "single_instance_allowed": "Phoenix MCP is al geconfigureerd."
+    },
+    "create_entry": {
+      "default": "Gebruik het Phoenix MCP-paneel in de zijbalk om je toegangssleutels te beheren. Het paneel is alleen zichtbaar voor beheerders."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "active": "Actief",
+          "expired": "Verlopen",
+          "revoked": "Ingetrokken"
+        }
+      },
+      "request_count": {
+        "name": "Aantal verzoeken"
+      },
+      "denied_count": {
+        "name": "Aantal geweigerd"
+      },
+      "rate_limit_hits": {
+        "name": "Snelheidsbeperking bereikt"
+      },
+      "last_access": {
+        "name": "Laatste toegang"
+      },
+      "expires_in": {
+        "name": "Verloopt over"
+      }
+    }
+  },
+  "issues": {
+    "marketplace_owns_folder": {
+      "title": "De Marketplace volgt nog de Marketplace-editie",
+      "description": "De Marketplace registreert de Marketplace-editie van Phoenix MCP als eigenaar van de map, dus de volgende update vervangt Phoenix MCP Pro. Verwijder Phoenix MCP in de Marketplace, voeg de Phoenix MCP Pro-repository toe, installeer die en start Home Assistant opnieuw. Je toegangssleutels en instellingen blijven behouden."
+    }
+  }
+}

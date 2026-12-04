@@ -1,0 +1,49 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Phoenix MCP уже настроен.",
+      "single_instance_allowed": "Phoenix MCP уже настроен."
+    },
+    "create_entry": {
+      "default": "Используйте панель Phoenix MCP на боковой панели для управления ключами доступа. Панель видна только администраторам."
+    },
+    "step": {
+      "user": {
+        "description": "Настройте Phoenix MCP. Одновременно можно настроить только один экземпляр."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Статус",
+        "state": {
+          "active": "Активен",
+          "expired": "Истёк",
+          "revoked": "Отозван"
+        }
+      },
+      "request_count": {
+        "name": "Количество запросов"
+      },
+      "denied_count": {
+        "name": "Количество отказов"
+      },
+      "rate_limit_hits": {
+        "name": "Срабатывания ограничения частоты"
+      },
+      "last_access": {
+        "name": "Последний доступ"
+      },
+      "expires_in": {
+        "name": "Истекает через"
+      }
+    }
+  },
+  "issues": {
+    "marketplace_owns_folder": {
+      "title": "Marketplace всё ещё отслеживает редакцию для Marketplace",
+      "description": "Marketplace записывает редакцию Phoenix MCP для Marketplace как владельца её папки, поэтому следующее обновление заменит Phoenix MCP Pro. В Marketplace удалите Phoenix MCP, добавьте репозиторий Phoenix MCP Pro, установите его и перезапустите Home Assistant. Ключи доступа и настройки сохранятся."
+    }
+  }
+}

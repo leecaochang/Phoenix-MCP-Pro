@@ -1,0 +1,49 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Phoenix MCP가 이미 설정되어 있습니다.",
+      "single_instance_allowed": "Phoenix MCP가 이미 설정되어 있습니다."
+    },
+    "create_entry": {
+      "default": "사이드바의 Phoenix MCP 패널에서 액세스 키를 관리하세요. 이 패널은 관리자에게만 표시됩니다."
+    },
+    "step": {
+      "user": {
+        "description": "Phoenix MCP를 설정합니다. 한 번에 하나의 인스턴스만 구성할 수 있습니다."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "상태",
+        "state": {
+          "active": "활성",
+          "expired": "만료됨",
+          "revoked": "철회됨"
+        }
+      },
+      "request_count": {
+        "name": "요청 수"
+      },
+      "denied_count": {
+        "name": "접근 거부 수"
+      },
+      "rate_limit_hits": {
+        "name": "속도 제한 도달 횟수"
+      },
+      "last_access": {
+        "name": "마지막 접근"
+      },
+      "expires_in": {
+        "name": "만료까지"
+      }
+    }
+  },
+  "issues": {
+    "marketplace_owns_folder": {
+      "title": "Marketplace가 아직 Marketplace 에디션을 관리하고 있습니다",
+      "description": "Marketplace가 Phoenix MCP의 Marketplace 에디션을 폴더의 소유자로 기록하고 있어 다음 업데이트가 Phoenix MCP Pro를 대체합니다. Marketplace에서 Phoenix MCP를 제거하고 Phoenix MCP Pro 저장소를 추가해 설치한 뒤 Home Assistant를 다시 시작하세요. 액세스 키와 설정은 그대로 유지됩니다."
+    }
+  }
+}

@@ -1,0 +1,287 @@
+"""write_file: create or replace a text file under www/, themes/ or custom_templates/.
+
+Every write runs as a configuration recovery transaction: the previous content is snapshotted,
+the file is written atomically and read back, and the version is kept in Changes. A file whose
+before or after text holds a credential is refused before any approval, because its recovery
+snapshot would have to store that credential.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+
+from homeassistant.core import HomeAssistant
+from homeassistant.util.file import write_utf8_file_atomic
+
+from ..access_key_store import AccessKeyRecord
+from ..capability import effective_cap
+from ..catalog_text import diff_summary_fields as _summary
+from ..config_recovery import ConfigurationRecoveryError, safe_snapshot
+from ..const import CAP_DENY, FILESYSTEM_ALLOWED_DIRS, MAX_FILE_BYTES
+from ..data import PhoenixData
+from ..helpers import content_hash
+from ..redaction import redact_secrets_in_text
+from ..request_authority import AuthorityChangedError, check_request_authority, write_boundary
+from ..tool_common import (
+    _CAP_FORBIDDEN_MESSAGE, _bind_reviewed, _cas_conflict, _check_authority_before_dispatch, _gate,
+    _read_text_capped, _record_version, _recovery_failure, _reviewed_conflict, _tool_error,
+    _tool_refused_before_write, _tool_success, _tool_uncertain, _truncate, _version_content_payload,
+)
+from ..tool_contracts import handler_arguments
+from ..tools.config_files import _resolve_fs_path
+from .tool_defs import CAP_FILE_WRITE, WRITE_FILE
+
+_LOGGER = logging.getLogger(__name__)
+
+SNAPSHOT_TYPE = "authored_file"
+RESOURCE_TYPE = "file"
+_OUTSIDE = f"Files can only be written under {', '.join(d + '/' for d in FILESYSTEM_ALLOWED_DIRS)}."
+_NOT_OVERRIDABLE = " Approval cannot override this check; nothing was dispatched."
+
+
+class _Unreadable(Exception):
+    """The current file exists but cannot be read whole, so it cannot be snapshotted."""
+
+
+def _read_current(target: str) -> str | None:
+    """The file's text, or None when there is no file; raises _Unreadable otherwise."""
+    if not os.path.isfile(target):
+        if os.path.lexists(target):
+            raise _Unreadable
+        return None
+    try:
+        return _read_text_capped(target)
+    except (OSError, ValueError) as exc:  # too large, not UTF-8, or unreadable
+        raise _Unreadable from exc
+
+
+def _write_text(target: str, content: str) -> None:
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    write_utf8_file_atomic(target, content)
+
+
+def _remove_file(target: str) -> None:
+    os.remove(target)
+
+
+def file_snapshot(rel: str, content: str | None) -> dict:
+    """The recovery snapshot of one file; refuses text holding a credential, naming its line."""
+    if content is not None and redact_secrets_in_text(content, reader=False) != content:
+        line = next((number for number, text in enumerate(content.splitlines(), 1)
+                     if redact_secrets_in_text(text, reader=False) != text), None)
+        where = f" on line {line}" if line else ""
+        raise ConfigurationRecoveryError(
+            f"The file {rel} holds credential-shaped text{where}, so its recovery snapshot cannot be "
+            "kept safely. Move the value to secrets.yaml first.")
+    return safe_snapshot({
+        "snapshot_type": SNAPSHOT_TYPE, "schema": 1, "resource_id": rel,
+        "exists": content is not None, "content": content,
+    }) or {}
+
+
+async def _resolve(hass: HomeAssistant, path: object) -> tuple[str, str] | None:
+    """(absolute target, path relative to the configuration directory), or None outside the jail."""
+    target = await hass.async_add_executor_job(_resolve_fs_path, hass, path)
+    if target is None or not isinstance(path, str):
+        return None
+    rel = os.path.normpath(path.strip()).replace(os.sep, "/")
+    if rel.startswith(("/", "../")) or rel.split("/", 1)[0] not in FILESYSTEM_ALLOWED_DIRS:
+        return None
+    return target, rel
+
+
+async def _read(hass: HomeAssistant, target: str, tool: str) -> tuple[str | None, tuple[dict, str, str] | None]:
+    try:
+        return await hass.async_add_executor_job(_read_current, target), None
+    except _Unreadable:
+        return None, (_tool_refused_before_write(
+            "The existing file cannot be read completely (too large, not UTF-8 text, or unreadable), "
+            "so it cannot be snapshotted for recovery." + _NOT_OVERRIDABLE), "invalid_request", tool)
+
+
+async def _precheck(
+    args: dict, hass: HomeAssistant,
+) -> tuple[tuple[dict, str, str] | None, str, str]:
+    """Refuse a malformed call or a path outside the jail; returns (refusal, target, rel)."""
+    content = args.get("content")
+    if not isinstance(content, str):
+        return (_tool_error("content must be a string."), "invalid_request", WRITE_FILE), "", ""
+    if len(content.encode("utf-8")) > MAX_FILE_BYTES:
+        return (_tool_error(f"content exceeds the maximum file size of {MAX_FILE_BYTES} bytes."),
+                "invalid_request", WRITE_FILE), "", ""
+    resolved = await _resolve(hass, args.get("path"))
+    if resolved is None:
+        return (_tool_error(_OUTSIDE), "denied", WRITE_FILE), "", ""
+    target, rel = resolved
+    if await hass.async_add_executor_job(os.path.isdir, target):
+        return (_tool_error("That path is a folder."), "invalid_request", WRITE_FILE), "", ""
+    return None, target, rel
+
+
+def _expected_conflict(args: dict, current: str | None) -> tuple[dict, str, str] | None:
+    """An empty expected_hash creates only; a hash must match the current file. A restore sends none."""
+    if "expected_hash" not in args:
+        return None
+    expected = args.get("expected_hash")
+    if not isinstance(expected, str):
+        return _tool_error("expected_hash must be a string."), "invalid_request", WRITE_FILE
+    if expected == "":
+        if current is None:
+            return None
+        return _tool_refused_before_write(
+            "The file already exists. Read it with read_file and pass its content_hash as expected_hash."
+        ), "invalid_request", WRITE_FILE
+    if current is None:
+        return _tool_refused_before_write(
+            "The file does not exist. Pass an empty expected_hash to create it."), "invalid_request", WRITE_FILE
+    return _cas_conflict(expected, current, WRITE_FILE)
+
+
+def _diff(rel: str, before: str | None, content: str) -> dict:
+    return {
+        "kind": "yaml_diff",
+        **_summary("file.write" if before is not None else "file.create", path=rel),
+        "target": {"type": "file", "id": rel, "label": rel},
+        "before": _truncate(before) if before is not None else None,
+        "after": _truncate(content),
+        "preview": {"path": rel, "bytes": len(content.encode("utf-8")), "served": rel.startswith("www/")},
+    }
+
+
+async def _tool_write_file(
+    args: dict, access_key: AccessKeyRecord, hass: HomeAssistant, data: PhoenixData,
+    request_id: str = "", client_ip: str | None = None,
+) -> tuple[dict, str, str]:
+    """MCP tool: create or replace a text file in the file jail, approval-gated by cap_file_write."""
+    if effective_cap(access_key, CAP_FILE_WRITE) == CAP_DENY:
+        return _tool_error(_CAP_FORBIDDEN_MESSAGE), "denied", WRITE_FILE
+    args, error = handler_arguments(WRITE_FILE, args)
+    if error:
+        return _tool_error(error), "invalid_request", WRITE_FILE
+    refusal, target, rel = await _precheck(args, hass)
+    if refusal is not None:
+        return refusal
+    current, unreadable = await _read(hass, target, WRITE_FILE)
+    if unreadable is not None:
+        return unreadable
+    if stale := _expected_conflict(args, current):
+        return stale
+    try:
+        file_snapshot(rel, current)
+        file_snapshot(rel, args["content"])
+    except ConfigurationRecoveryError as exc:
+        return _tool_refused_before_write(f"{exc}{_NOT_OVERRIDABLE}"), "invalid_request", WRITE_FILE
+    args = _bind_reviewed(args, current)
+    blocked = await _gate(
+        CAP_FILE_WRITE, access_key, hass, data, tool_name=WRITE_FILE, args=args,
+        request_id=request_id, client_ip=client_ip, diff=lambda: _diff(rel, current, args["content"]),
+    )
+    if blocked is not None:
+        return blocked
+    return await _execute_write_file(args, access_key, hass, data)
+
+
+@write_boundary
+async def _execute_write_file(
+    args: dict, access_key: AccessKeyRecord, hass: HomeAssistant, data: PhoenixData,
+) -> tuple[dict, str, str]:
+    """Write the file inside a recovery transaction, read it back, and keep its version."""
+    if effective_cap(access_key, CAP_FILE_WRITE) == CAP_DENY:
+        return _tool_error(_CAP_FORBIDDEN_MESSAGE), "denied", WRITE_FILE
+    refusal, target, rel = await _precheck(args, hass)
+    if refusal is not None:
+        return refusal
+    content: str = args["content"]
+    before, unreadable = await _read(hass, target, WRITE_FILE)
+    if unreadable is not None:
+        return unreadable
+    if stale := _reviewed_conflict(args, before, WRITE_FILE) or _expected_conflict(args, before):
+        return stale
+    result = await apply_file(hass, data, access_key, target, rel, before, content, WRITE_FILE)
+    if result[1] != "allowed":
+        return result
+    body = json.loads(result[0]["content"][0]["text"])
+    await _record_version(
+        data, access_key, resource_type=RESOURCE_TYPE, resource_id=rel,
+        action="edit" if before is not None else "create",
+        before=_version_content_payload(before, path=rel), after=_version_content_payload(content, path=rel),
+        alias=rel,
+    )
+    if rel.startswith("themes/"):
+        check_request_authority()
+        try:
+            await hass.services.async_call("frontend", "reload_themes", blocking=True)
+            body["post_action"] = "themes_reloaded"
+        except AuthorityChangedError:
+            raise
+        except Exception:  # the file is written; a failed reload is reported, not undone
+            _LOGGER.warning("Themes did not reload after writing %s", rel, exc_info=True)
+            body["post_action"] = "themes_reload_failed"
+    return _tool_success(json.dumps(body)), "allowed", f"file:{rel}"
+
+
+async def apply_file(
+    hass: HomeAssistant, data: PhoenixData, access_key: AccessKeyRecord, target: str, rel: str,
+    before: str | None, content: str | None, operation: str, *, source: dict | None = None,
+) -> tuple[dict, str, str]:
+    """Write (or, with content None, delete) one file as a recovery transaction, verified by read-back."""
+    resource = f"{SNAPSHOT_TYPE}:{rel}"
+    recovery = data.config_recovery
+    sent = None
+    try:
+        before_snapshot = file_snapshot(rel, before)
+        expected = file_snapshot(rel, content)
+    except ConfigurationRecoveryError as exc:
+        return _tool_refused_before_write(f"{exc}{_NOT_OVERRIDABLE}"), "invalid_request", operation
+    try:
+        async with recovery.resource(resource):
+            rid = await recovery.begin(resource, operation, access_key.id, before_snapshot,
+                                       expected=expected, **({"source": source} if source else {}))
+            try:
+                await recovery.mark(rid, "dispatching")
+                if await hass.async_add_executor_job(_read_current, target) != before:
+                    await recovery.mark(rid, "not_applied")
+                    return _tool_refused_before_write(
+                        "The file changed while its recovery snapshot was prepared; nothing was written."
+                    ), "invalid_request", operation
+                await _check_authority_before_dispatch(recovery, rid)
+                sent = rid
+                try:
+                    if content is not None:
+                        await hass.async_add_executor_job(_write_text, target, content)
+                    elif before is not None:
+                        await hass.async_add_executor_job(_remove_file, target)
+                except OSError:
+                    _LOGGER.warning("Writing %s failed", rel, exc_info=True)
+                    if await hass.async_add_executor_job(_read_current, target) == before:
+                        await recovery.mark(rid, "not_applied", error="write_failed")
+                        return _tool_error("The file could not be written; nothing changed."), "invalid_request", operation
+                    await recovery.mark(rid, "unknown", error="write_failed")
+                    return _tool_uncertain({
+                        "status": "unknown", "recovery_id": rid, "retry_safe": False,
+                        "message": "The write failed part way; inspect the file before any retry.",
+                    }), "invalid_request", f"file:{rel}"
+                observed = await hass.async_add_executor_job(_read_current, target)
+                if observed != content:
+                    await recovery.mark(rid, "partial", observed_hash=content_hash(observed or ""))
+                    return _tool_uncertain({
+                        "status": "partial", "recovery_id": rid,
+                        "message": "The file was written but reads back differently; do not retry automatically.",
+                    }), "invalid_request", f"file:{rel}"
+                await recovery.mark(rid, "verified", observed_hash=content_hash(observed or ""))
+                await recovery.set_source(rid, file_snapshot(rel, observed))
+            finally:
+                recovery.leave(rid)
+    except AuthorityChangedError:
+        raise
+    except Exception as exc:  # a recovery record stays unresolved when read-back is incomplete
+        _LOGGER.exception("File recovery transaction failed for %s", rel)
+        return _recovery_failure(
+            exc, sent, lost="The file write is uncertain; inspect configuration recovery before retrying.",
+            unsent="The recovery record could not be saved, so nothing was written."), "invalid_request", operation
+    return _tool_success(json.dumps({
+        "path": rel, "action": "deleted" if content is None else ("overwrote" if before is not None else "created"),
+        "bytes_written": len(content.encode("utf-8")) if content is not None else 0, "recovery_id": rid,
+    })), "allowed", f"file:{rel}"

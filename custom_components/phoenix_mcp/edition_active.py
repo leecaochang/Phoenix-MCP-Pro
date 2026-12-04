@@ -10,8 +10,8 @@ from __future__ import annotations
 from .edition_types import EDITION_PRO, EditionSpec
 from .pro.ownership import async_setup_ownership_check
 from .pro.tool_defs import (
-    CAP_FILE_WRITE, CAP_YAML_WRITE, CAPABILITIES, PATCH_YAML_CONFIG, SET_YAML_CONFIG, TOOL_ANNOTATIONS, TOOL_DEFS,
-    TOOL_EXAMPLES, WRITE_FILE,
+    CAP_FILE_WRITE, CAP_YAML_WRITE, CAPABILITIES, DELETE_ESPHOME_YAML, PATCH_YAML_CONFIG, RENAME_ESPHOME_DEVICE,
+    SET_ESPHOME_YAML, SET_YAML_CONFIG, TOOL_ANNOTATIONS, TOOL_DEFS, TOOL_EXAMPLES, WRITE_FILE,
 )
 
 EDITION_SPEC = EditionSpec(
@@ -21,7 +21,8 @@ EDITION_SPEC = EditionSpec(
     capabilities=CAPABILITIES,
     registration_module="pro.registration",
     async_setup=async_setup_ownership_check,
-    versioned_resource_types=frozenset({"file", "yaml_config"}),
+    versioned_resource_types=frozenset({"file", "yaml_config", "esphome_yaml"}),
+    builder_commands=frozenset({"devices/update_config", "devices/archive", "devices/rename"}),
     recovery_caps=(CAP_FILE_WRITE, CAP_YAML_WRITE),
     tool_examples=TOOL_EXAMPLES,
     approval_seeds={
@@ -30,11 +31,16 @@ EDITION_SPEC = EditionSpec(
     },
     approval_sweep_exempt={
         PATCH_YAML_CONFIG: "needs the content_hash of a file read in the same Home Assistant run; Pro's own tests approve it",
+        SET_ESPHOME_YAML: "needs a running Device Builder; Pro's own tests approve it against a fake one",
+        DELETE_ESPHOME_YAML: "needs a running Device Builder; Pro's own tests approve it against a fake one",
+        RENAME_ESPHOME_DEVICE: "needs a running Device Builder; Pro's own tests approve it against a fake one",
     },
     mesa_exempt_tools={
         WRITE_FILE: "a text file under www/, themes/ or custom_templates/; it actuates nothing",
         SET_YAML_CONFIG: "configuration.yaml or a file it includes; it actuates nothing",
         PATCH_YAML_CONFIG: "configuration.yaml or a file it includes; it actuates nothing",
+        SET_ESPHOME_YAML: "an ESPHome device file; the device runs its old firmware until an install, which MESA judges",
+        DELETE_ESPHOME_YAML: "archives an ESPHome device file; the device and its entities are untouched",
     },
     mesa_exempt_actuators={
         "pro/files.py::_execute_write_file": "frontend.reload_themes after a theme file is written; no entity target",

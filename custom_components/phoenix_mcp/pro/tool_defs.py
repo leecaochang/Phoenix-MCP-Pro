@@ -12,6 +12,7 @@ CAP_FILE_WRITE = "cap_file_write"
 CAP_YAML_WRITE = "cap_yaml_write"
 CAP_ESPHOME_WRITE = "cap_esphome_write"
 CAP_CORE_CONFIG = "cap_core_config"
+CAP_DEBUG_READ = "cap_debug_read"
 
 CAPABILITIES = (
     # Files under www/ are served to every browser at /local/, and a theme or a custom template
@@ -27,6 +28,10 @@ CAPABILITIES = (
     # units sensors show and what numeric comparisons mean. Confirm only: an administrator reviews
     # every change, whatever the key allows.
     EditionCapability(CAP_CORE_CONFIG, "system", confirm_only=True),
+    # Every integration's INFO and DEBUG records, which an administrator turns on in Settings, hold other
+    # clients' requests and devices the scrub cannot remove, so reading them sits with the integration
+    # log levels. Only Allow reads them: a log read cannot wait for approval, so Confirm counts as Deny.
+    EditionCapability(CAP_DEBUG_READ, "system"),
 )
 
 WRITE_FILE = "write_file"

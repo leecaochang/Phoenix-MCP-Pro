@@ -11,7 +11,7 @@ from .edition_types import EDITION_PRO, EditionSpec
 from .pro.ownership import async_setup_ownership_check
 from .pro.split_hook import SPLIT_FILE_AUTHORING
 from .pro.tool_defs import (
-    ADD_ESPHOME_COMPONENT, CAP_FILE_WRITE, CAP_YAML_WRITE, CAPABILITIES, CREATE_ESPHOME_DEVICE, DELETE_ESPHOME_AUTOMATION,
+    ADD_ESPHOME_COMPONENT, CAP_DEBUG_READ, CAP_FILE_WRITE, CAP_YAML_WRITE, CAPABILITIES, CREATE_ESPHOME_DEVICE, DELETE_ESPHOME_AUTOMATION,
     DELETE_ESPHOME_YAML, PATCH_YAML_CONFIG, RENAME_ESPHOME_DEVICE, RESTORE_ESPHOME_VERSION, SET_CORE_CONFIG,
     SET_ESPHOME_AUTOMATION, SET_ESPHOME_SECRET, SET_ESPHOME_YAML, SET_YAML_CONFIG, TOOL_ANNOTATIONS, TOOL_DEFS,
     TOOL_EXAMPLES, WRITE_FILE,
@@ -87,6 +87,10 @@ EDITION_SPEC = EditionSpec(
     authoring=SPLIT_FILE_AUTHORING,
     # A Health fix of a hand-written automation, script or scene file needs Write YAML; it waits for approval.
     health_caps={CAP_YAML_WRITE: "confirm"},
+    # get_logs reads every integration's captured debug records only for a key holding cap_debug_read.
+    tool_call_caps={"get_logs": ("cap_debug_read",)},
+    # Settings > Logs can keep every integration's debug records; this capability at Allow reads them.
+    debug_wide_read_cap=CAP_DEBUG_READ,
     health_repair_actions=("recorder_exclude", "group_prune", "trusted_networks_remove", "secret_move", "remote_code_remove"),
     health_repair_text=(
         "Phoenix MCP Pro adds recorder_exclude, which adds the entity to the Recorder's excluded entities; "

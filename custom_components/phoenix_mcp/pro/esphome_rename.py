@@ -228,7 +228,8 @@ async def esphome_rename_mesa_gate(
     orphan file has no device to judge, and an owner that cannot be established warns in Advisory
     and is refused where policy must hold.
     """
-    declared = await hass.async_add_executor_job(esphome_tools._read_declared_device, hass, rel)
+    declared = (await esphome_tools._esphome_scope_declared(
+        hass, access_key, [rel], write=True, reaches_device=True)).get(rel)
     owners = esphome_tools._esphome_entries_for_file(hass, rel, declared)
     if not esphome_tools._esphome_file_in_scope(hass, access_key, rel, write=True, declared=declared):
         return _tool_error(esphome_tools._ESPHOME_NOT_FOUND), "denied", f"esphome:{rel}"

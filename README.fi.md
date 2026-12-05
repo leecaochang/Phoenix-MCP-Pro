@@ -26,7 +26,7 @@ Pro korvaa Markkinapaikan painoksen; niitä ei voi asentaa rinnakkain. Käyttöa
 
 Phoenix-paneelin kohta Asetukset > Yleiset > Tietoja näyttää, mikä painos on käytössä. Jos asennat Pron poistamatta ensin Phoenix MCP:n asennusta, Pro luo korjauksen Home Assistant -järjestelmään: Markkinapaikka listaa yhä Markkinapaikan painoksen, joten sen seuraava päivitys korvaisi Pron.
 
-Palataksesi takaisin poista Phoenix MCP Pron asennus Markkinapaikassa ja asenna Phoenix MCP uudelleen. Pron ominaisuuksien myönnöt poistetaan, joten ne ovat Kiellä-tilassa, jos palaat Prohon.
+Palataksesi takaisin poista Phoenix MCP Pro -integraation asennus Markkinapaikassa ja asenna Phoenix MCP uudelleen. Pron ominaisuuksien myönnöt poistetaan, joten ne ovat Kiellä-tilassa, jos palaat Prohon.
 
 ## Versiot
 

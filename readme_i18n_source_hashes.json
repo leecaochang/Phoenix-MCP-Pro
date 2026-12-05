@@ -1,0 +1,875 @@
+{
+  "_comment": "Fingerprints of each English README block of Phoenix MCP Pro and its localized counterpart. Written and checked by scripts/readme_i18n.py.",
+  "locales": {
+    "README.da.md": {
+      "intro.block.1": {
+        "source": "4cdc4fd9e6ff",
+        "translation": "4cdc4fd9e6ff"
+      },
+      "intro.block.2": {
+        "source": "9e08d319a7ae",
+        "translation": "438d046c3ee1"
+      },
+      "intro.block.3": {
+        "source": "0b01850b47d7",
+        "translation": "fda00ff80887"
+      },
+      "section.1.block.1": {
+        "source": "18c6646ba8f4",
+        "translation": "d1349589011b"
+      },
+      "section.1.heading": {
+        "source": "5473fc5c670e",
+        "translation": "7a6c7e183f9e"
+      },
+      "section.2.block.1": {
+        "source": "669fc42f9223",
+        "translation": "8a6eda2028c9"
+      },
+      "section.2.block.2": {
+        "source": "1482e6597893",
+        "translation": "c57d31797a7a"
+      },
+      "section.2.block.3": {
+        "source": "110e89627ae8",
+        "translation": "e34a01c8c083"
+      },
+      "section.2.block.4": {
+        "source": "25a1335409a3",
+        "translation": "f15ff5396371"
+      },
+      "section.2.heading": {
+        "source": "98304b8243bd",
+        "translation": "a15d12503bf0"
+      },
+      "section.3.block.1": {
+        "source": "26f8d61c701d",
+        "translation": "2123df4cda19"
+      },
+      "section.3.heading": {
+        "source": "9ce73582483b",
+        "translation": "b2e5e250e438"
+      },
+      "section.4.block.1": {
+        "source": "a16563f2a0f9",
+        "translation": "b12071a99fa3"
+      },
+      "section.4.heading": {
+        "source": "92fe7aeef08a",
+        "translation": "cc3033b4e966"
+      }
+    },
+    "README.de.md": {
+      "intro.block.1": {
+        "source": "4cdc4fd9e6ff",
+        "translation": "4cdc4fd9e6ff"
+      },
+      "intro.block.2": {
+        "source": "9e08d319a7ae",
+        "translation": "56f1569afd0b"
+      },
+      "intro.block.3": {
+        "source": "0b01850b47d7",
+        "translation": "c28aacc75ca2"
+      },
+      "section.1.block.1": {
+        "source": "18c6646ba8f4",
+        "translation": "8539841e05b6"
+      },
+      "section.1.heading": {
+        "source": "5473fc5c670e",
+        "translation": "ec3b6aad9780"
+      },
+      "section.2.block.1": {
+        "source": "669fc42f9223",
+        "translation": "1fac876ba758"
+      },
+      "section.2.block.2": {
+        "source": "1482e6597893",
+        "translation": "51a3766292df"
+      },
+      "section.2.block.3": {
+        "source": "110e89627ae8",
+        "translation": "5d399b8fda7b"
+      },
+      "section.2.block.4": {
+        "source": "25a1335409a3",
+        "translation": "223f624e99a5"
+      },
+      "section.2.heading": {
+        "source": "98304b8243bd",
+        "translation": "a15d12503bf0"
+      },
+      "section.3.block.1": {
+        "source": "26f8d61c701d",
+        "translation": "d5c98a19573c"
+      },
+      "section.3.heading": {
+        "source": "9ce73582483b",
+        "translation": "52307f6a6095"
+      },
+      "section.4.block.1": {
+        "source": "a16563f2a0f9",
+        "translation": "0f4b02157700"
+      },
+      "section.4.heading": {
+        "source": "92fe7aeef08a",
+        "translation": "300a5b6af034"
+      }
+    },
+    "README.es.md": {
+      "intro.block.1": {
+        "source": "4cdc4fd9e6ff",
+        "translation": "4cdc4fd9e6ff"
+      },
+      "intro.block.2": {
+        "source": "9e08d319a7ae",
+        "translation": "225ec62fe843"
+      },
+      "intro.block.3": {
+        "source": "0b01850b47d7",
+        "translation": "71a30a929d26"
+      },
+      "section.1.block.1": {
+        "source": "18c6646ba8f4",
+        "translation": "3d32aac7c8b3"
+      },
+      "section.1.heading": {
+        "source": "5473fc5c670e",
+        "translation": "d3e03559c292"
+      },
+      "section.2.block.1": {
+        "source": "669fc42f9223",
+        "translation": "9783fd1f7bae"
+      },
+      "section.2.block.2": {
+        "source": "1482e6597893",
+        "translation": "27c75a269399"
+      },
+      "section.2.block.3": {
+        "source": "110e89627ae8",
+        "translation": "589a3599b6b0"
+      },
+      "section.2.block.4": {
+        "source": "25a1335409a3",
+        "translation": "b47eac336d47"
+      },
+      "section.2.heading": {
+        "source": "98304b8243bd",
+        "translation": "fad72d405f0a"
+      },
+      "section.3.block.1": {
+        "source": "26f8d61c701d",
+        "translation": "25b6144539bf"
+      },
+      "section.3.heading": {
+        "source": "9ce73582483b",
+        "translation": "4ae218c2911f"
+      },
+      "section.4.block.1": {
+        "source": "a16563f2a0f9",
+        "translation": "54dde9ba60c5"
+      },
+      "section.4.heading": {
+        "source": "92fe7aeef08a",
+        "translation": "c4e2441864d1"
+      }
+    },
+    "README.fi.md": {
+      "intro.block.1": {
+        "source": "4cdc4fd9e6ff",
+        "translation": "4cdc4fd9e6ff"
+      },
+      "intro.block.2": {
+        "source": "9e08d319a7ae",
+        "translation": "fd72d5f5eb11"
+      },
+      "intro.block.3": {
+        "source": "0b01850b47d7",
+        "translation": "8f882192a8ce"
+      },
+      "section.1.block.1": {
+        "source": "18c6646ba8f4",
+        "translation": "d3b9675f7ebe"
+      },
+      "section.1.heading": {
+        "source": "5473fc5c670e",
+        "translation": "5af9da566d53"
+      },
+      "section.2.block.1": {
+        "source": "669fc42f9223",
+        "translation": "8b691f68f286"
+      },
+      "section.2.block.2": {
+        "source": "1482e6597893",
+        "translation": "8734e90ad83d"
+      },
+      "section.2.block.3": {
+        "source": "110e89627ae8",
+        "translation": "175bcaf9604d"
+      },
+      "section.2.block.4": {
+        "source": "25a1335409a3",
+        "translation": "4e26246302ce"
+      },
+      "section.2.heading": {
+        "source": "98304b8243bd",
+        "translation": "81f0cbad9ec3"
+      },
+      "section.3.block.1": {
+        "source": "26f8d61c701d",
+        "translation": "ec78f217f7a3"
+      },
+      "section.3.heading": {
+        "source": "9ce73582483b",
+        "translation": "4607a733dc38"
+      },
+      "section.4.block.1": {
+        "source": "a16563f2a0f9",
+        "translation": "5e43fd44103a"
+      },
+      "section.4.heading": {
+        "source": "92fe7aeef08a",
+        "translation": "9578558efb0c"
+      }
+    },
+    "README.fr.md": {
+      "intro.block.1": {
+        "source": "4cdc4fd9e6ff",
+        "translation": "4cdc4fd9e6ff"
+      },
+      "intro.block.2": {
+        "source": "9e08d319a7ae",
+        "translation": "654d104158f1"
+      },
+      "intro.block.3": {
+        "source": "0b01850b47d7",
+        "translation": "3d0034a695c4"
+      },
+      "section.1.block.1": {
+        "source": "18c6646ba8f4",
+        "translation": "3da3576eaf4d"
+      },
+      "section.1.heading": {
+        "source": "5473fc5c670e",
+        "translation": "dc7152197afb"
+      },
+      "section.2.block.1": {
+        "source": "669fc42f9223",
+        "translation": "21c1d1d0d79d"
+      },
+      "section.2.block.2": {
+        "source": "1482e6597893",
+        "translation": "344fa56b399d"
+      },
+      "section.2.block.3": {
+        "source": "110e89627ae8",
+        "translation": "9f6ee0a8892d"
+      },
+      "section.2.block.4": {
+        "source": "25a1335409a3",
+        "translation": "105affcabc2e"
+      },
+      "section.2.heading": {
+        "source": "98304b8243bd",
+        "translation": "a15d12503bf0"
+      },
+      "section.3.block.1": {
+        "source": "26f8d61c701d",
+        "translation": "f582e9cb5c43"
+      },
+      "section.3.heading": {
+        "source": "9ce73582483b",
+        "translation": "9ce73582483b"
+      },
+      "section.4.block.1": {
+        "source": "a16563f2a0f9",
+        "translation": "060fa8aa56d4"
+      },
+      "section.4.heading": {
+        "source": "92fe7aeef08a",
+        "translation": "091938dc4f9f"
+      }
+    },
+    "README.it.md": {
+      "intro.block.1": {
+        "source": "4cdc4fd9e6ff",
+        "translation": "4cdc4fd9e6ff"
+      },
+      "intro.block.2": {
+        "source": "9e08d319a7ae",
+        "translation": "079fddfd6be4"
+      },
+      "intro.block.3": {
+        "source": "0b01850b47d7",
+        "translation": "ba9c9f12f6f3"
+      },
+      "section.1.block.1": {
+        "source": "18c6646ba8f4",
+        "translation": "4df040f81a29"
+      },
+      "section.1.heading": {
+        "source": "5473fc5c670e",
+        "translation": "6f493773e882"
+      },
+      "section.2.block.1": {
+        "source": "669fc42f9223",
+        "translation": "96a703775de2"
+      },
+      "section.2.block.2": {
+        "source": "1482e6597893",
+        "translation": "400d86f49b9d"
+      },
+      "section.2.block.3": {
+        "source": "110e89627ae8",
+        "translation": "213441d9b87e"
+      },
+      "section.2.block.4": {
+        "source": "25a1335409a3",
+        "translation": "52485b941fe8"
+      },
+      "section.2.heading": {
+        "source": "98304b8243bd",
+        "translation": "6611a86d3706"
+      },
+      "section.3.block.1": {
+        "source": "26f8d61c701d",
+        "translation": "288eacdc8d82"
+      },
+      "section.3.heading": {
+        "source": "9ce73582483b",
+        "translation": "2c94c5c29583"
+      },
+      "section.4.block.1": {
+        "source": "a16563f2a0f9",
+        "translation": "304a8595cd70"
+      },
+      "section.4.heading": {
+        "source": "92fe7aeef08a",
+        "translation": "4d0d63c31b14"
+      }
+    },
+    "README.ja.md": {
+      "intro.block.1": {
+        "source": "4cdc4fd9e6ff",
+        "translation": "4cdc4fd9e6ff"
+      },
+      "intro.block.2": {
+        "source": "9e08d319a7ae",
+        "translation": "d79f947f7eaf"
+      },
+      "intro.block.3": {
+        "source": "0b01850b47d7",
+        "translation": "d21ff70352ca"
+      },
+      "section.1.block.1": {
+        "source": "18c6646ba8f4",
+        "translation": "a233e2c2be37"
+      },
+      "section.1.heading": {
+        "source": "5473fc5c670e",
+        "translation": "96887924a549"
+      },
+      "section.2.block.1": {
+        "source": "669fc42f9223",
+        "translation": "fa627bd354bb"
+      },
+      "section.2.block.2": {
+        "source": "1482e6597893",
+        "translation": "9a39a4975a8f"
+      },
+      "section.2.block.3": {
+        "source": "110e89627ae8",
+        "translation": "e738d302ee25"
+      },
+      "section.2.block.4": {
+        "source": "25a1335409a3",
+        "translation": "8a0523d79793"
+      },
+      "section.2.heading": {
+        "source": "98304b8243bd",
+        "translation": "eae228f76b07"
+      },
+      "section.3.block.1": {
+        "source": "26f8d61c701d",
+        "translation": "516cc4cbf936"
+      },
+      "section.3.heading": {
+        "source": "9ce73582483b",
+        "translation": "693a5c8cf73b"
+      },
+      "section.4.block.1": {
+        "source": "a16563f2a0f9",
+        "translation": "5222e6bfa526"
+      },
+      "section.4.heading": {
+        "source": "92fe7aeef08a",
+        "translation": "9f8d6e85f497"
+      }
+    },
+    "README.ko.md": {
+      "intro.block.1": {
+        "source": "4cdc4fd9e6ff",
+        "translation": "4cdc4fd9e6ff"
+      },
+      "intro.block.2": {
+        "source": "9e08d319a7ae",
+        "translation": "462dafb6632b"
+      },
+      "intro.block.3": {
+        "source": "0b01850b47d7",
+        "translation": "9cf734c7cad3"
+      },
+      "section.1.block.1": {
+        "source": "18c6646ba8f4",
+        "translation": "97587efd47c8"
+      },
+      "section.1.heading": {
+        "source": "5473fc5c670e",
+        "translation": "67aafddfff61"
+      },
+      "section.2.block.1": {
+        "source": "669fc42f9223",
+        "translation": "3c60de0082b6"
+      },
+      "section.2.block.2": {
+        "source": "1482e6597893",
+        "translation": "316234873333"
+      },
+      "section.2.block.3": {
+        "source": "110e89627ae8",
+        "translation": "3f9e0ed8c348"
+      },
+      "section.2.block.4": {
+        "source": "25a1335409a3",
+        "translation": "754e61936d89"
+      },
+      "section.2.heading": {
+        "source": "98304b8243bd",
+        "translation": "c55b969eef99"
+      },
+      "section.3.block.1": {
+        "source": "26f8d61c701d",
+        "translation": "a8c7d7027206"
+      },
+      "section.3.heading": {
+        "source": "9ce73582483b",
+        "translation": "98b679317f92"
+      },
+      "section.4.block.1": {
+        "source": "a16563f2a0f9",
+        "translation": "8fa989a9c2f8"
+      },
+      "section.4.heading": {
+        "source": "92fe7aeef08a",
+        "translation": "05c72d0a22f5"
+      }
+    },
+    "README.nb.md": {
+      "intro.block.1": {
+        "source": "4cdc4fd9e6ff",
+        "translation": "4cdc4fd9e6ff"
+      },
+      "intro.block.2": {
+        "source": "9e08d319a7ae",
+        "translation": "05b5fafc3b25"
+      },
+      "intro.block.3": {
+        "source": "0b01850b47d7",
+        "translation": "c5d15af9af4c"
+      },
+      "section.1.block.1": {
+        "source": "18c6646ba8f4",
+        "translation": "99c9534d18fd"
+      },
+      "section.1.heading": {
+        "source": "5473fc5c670e",
+        "translation": "7be12f8dac10"
+      },
+      "section.2.block.1": {
+        "source": "669fc42f9223",
+        "translation": "66ccb0082718"
+      },
+      "section.2.block.2": {
+        "source": "1482e6597893",
+        "translation": "3992396bad28"
+      },
+      "section.2.block.3": {
+        "source": "110e89627ae8",
+        "translation": "9c43b8435272"
+      },
+      "section.2.block.4": {
+        "source": "25a1335409a3",
+        "translation": "fc3e190c36c5"
+      },
+      "section.2.heading": {
+        "source": "98304b8243bd",
+        "translation": "cbc0bac62079"
+      },
+      "section.3.block.1": {
+        "source": "26f8d61c701d",
+        "translation": "8be78614bde4"
+      },
+      "section.3.heading": {
+        "source": "9ce73582483b",
+        "translation": "515d3ef12861"
+      },
+      "section.4.block.1": {
+        "source": "a16563f2a0f9",
+        "translation": "c09f9d0046e7"
+      },
+      "section.4.heading": {
+        "source": "92fe7aeef08a",
+        "translation": "7b3d1e0f0003"
+      }
+    },
+    "README.nl.md": {
+      "intro.block.1": {
+        "source": "4cdc4fd9e6ff",
+        "translation": "4cdc4fd9e6ff"
+      },
+      "intro.block.2": {
+        "source": "9e08d319a7ae",
+        "translation": "2fc264527ff9"
+      },
+      "intro.block.3": {
+        "source": "0b01850b47d7",
+        "translation": "c5a3b2ed832f"
+      },
+      "section.1.block.1": {
+        "source": "18c6646ba8f4",
+        "translation": "e9cba8e7ebb8"
+      },
+      "section.1.heading": {
+        "source": "5473fc5c670e",
+        "translation": "0a4536ca72f5"
+      },
+      "section.2.block.1": {
+        "source": "669fc42f9223",
+        "translation": "a20ac41d24c3"
+      },
+      "section.2.block.2": {
+        "source": "1482e6597893",
+        "translation": "f9c0d5048328"
+      },
+      "section.2.block.3": {
+        "source": "110e89627ae8",
+        "translation": "fbb096ed4cd1"
+      },
+      "section.2.block.4": {
+        "source": "25a1335409a3",
+        "translation": "6648205bf5bc"
+      },
+      "section.2.heading": {
+        "source": "98304b8243bd",
+        "translation": "0a5d5b587df6"
+      },
+      "section.3.block.1": {
+        "source": "26f8d61c701d",
+        "translation": "4187f5f22d64"
+      },
+      "section.3.heading": {
+        "source": "9ce73582483b",
+        "translation": "6d3ecae7448f"
+      },
+      "section.4.block.1": {
+        "source": "a16563f2a0f9",
+        "translation": "1632daa2902c"
+      },
+      "section.4.heading": {
+        "source": "92fe7aeef08a",
+        "translation": "88f3f7d1732a"
+      }
+    },
+    "README.pl.md": {
+      "intro.block.1": {
+        "source": "4cdc4fd9e6ff",
+        "translation": "4cdc4fd9e6ff"
+      },
+      "intro.block.2": {
+        "source": "9e08d319a7ae",
+        "translation": "18d2ba6c3013"
+      },
+      "intro.block.3": {
+        "source": "0b01850b47d7",
+        "translation": "10b0446afddd"
+      },
+      "section.1.block.1": {
+        "source": "18c6646ba8f4",
+        "translation": "fd529d9e983b"
+      },
+      "section.1.heading": {
+        "source": "5473fc5c670e",
+        "translation": "1c0fecc86031"
+      },
+      "section.2.block.1": {
+        "source": "669fc42f9223",
+        "translation": "738f90cff0e0"
+      },
+      "section.2.block.2": {
+        "source": "1482e6597893",
+        "translation": "824408a83118"
+      },
+      "section.2.block.3": {
+        "source": "110e89627ae8",
+        "translation": "2351cc8f3f2c"
+      },
+      "section.2.block.4": {
+        "source": "25a1335409a3",
+        "translation": "621401dca702"
+      },
+      "section.2.heading": {
+        "source": "98304b8243bd",
+        "translation": "d5728cafcae1"
+      },
+      "section.3.block.1": {
+        "source": "26f8d61c701d",
+        "translation": "c2d2dd8122b2"
+      },
+      "section.3.heading": {
+        "source": "9ce73582483b",
+        "translation": "650c60670bdd"
+      },
+      "section.4.block.1": {
+        "source": "a16563f2a0f9",
+        "translation": "5ba50443654d"
+      },
+      "section.4.heading": {
+        "source": "92fe7aeef08a",
+        "translation": "b55f4abd3688"
+      }
+    },
+    "README.ru.md": {
+      "intro.block.1": {
+        "source": "4cdc4fd9e6ff",
+        "translation": "4cdc4fd9e6ff"
+      },
+      "intro.block.2": {
+        "source": "9e08d319a7ae",
+        "translation": "29b7f83a4018"
+      },
+      "intro.block.3": {
+        "source": "0b01850b47d7",
+        "translation": "ca94bb629fc8"
+      },
+      "section.1.block.1": {
+        "source": "18c6646ba8f4",
+        "translation": "03406773e21b"
+      },
+      "section.1.heading": {
+        "source": "5473fc5c670e",
+        "translation": "b158143ad59f"
+      },
+      "section.2.block.1": {
+        "source": "669fc42f9223",
+        "translation": "05572dc430b7"
+      },
+      "section.2.block.2": {
+        "source": "1482e6597893",
+        "translation": "0e225f6f71a5"
+      },
+      "section.2.block.3": {
+        "source": "110e89627ae8",
+        "translation": "5c0639a54887"
+      },
+      "section.2.block.4": {
+        "source": "25a1335409a3",
+        "translation": "21fb386b41da"
+      },
+      "section.2.heading": {
+        "source": "98304b8243bd",
+        "translation": "cd1655f4d2a1"
+      },
+      "section.3.block.1": {
+        "source": "26f8d61c701d",
+        "translation": "935bb3cf09fe"
+      },
+      "section.3.heading": {
+        "source": "9ce73582483b",
+        "translation": "e506d5c3525a"
+      },
+      "section.4.block.1": {
+        "source": "a16563f2a0f9",
+        "translation": "057c9a607328"
+      },
+      "section.4.heading": {
+        "source": "92fe7aeef08a",
+        "translation": "28cf00112704"
+      }
+    },
+    "README.sv.md": {
+      "intro.block.1": {
+        "source": "4cdc4fd9e6ff",
+        "translation": "4cdc4fd9e6ff"
+      },
+      "intro.block.2": {
+        "source": "9e08d319a7ae",
+        "translation": "593b3eb884cf"
+      },
+      "intro.block.3": {
+        "source": "0b01850b47d7",
+        "translation": "d0765a4131d7"
+      },
+      "section.1.block.1": {
+        "source": "18c6646ba8f4",
+        "translation": "0eebabbd398d"
+      },
+      "section.1.heading": {
+        "source": "5473fc5c670e",
+        "translation": "d60fcd25ffba"
+      },
+      "section.2.block.1": {
+        "source": "669fc42f9223",
+        "translation": "c6eac311e974"
+      },
+      "section.2.block.2": {
+        "source": "1482e6597893",
+        "translation": "cd3274a6d2a6"
+      },
+      "section.2.block.3": {
+        "source": "110e89627ae8",
+        "translation": "10a18053f094"
+      },
+      "section.2.block.4": {
+        "source": "25a1335409a3",
+        "translation": "759abd58a7ca"
+      },
+      "section.2.heading": {
+        "source": "98304b8243bd",
+        "translation": "a15d12503bf0"
+      },
+      "section.3.block.1": {
+        "source": "26f8d61c701d",
+        "translation": "665bc65fb556"
+      },
+      "section.3.heading": {
+        "source": "9ce73582483b",
+        "translation": "b2e5e250e438"
+      },
+      "section.4.block.1": {
+        "source": "a16563f2a0f9",
+        "translation": "2c8749ef2133"
+      },
+      "section.4.heading": {
+        "source": "92fe7aeef08a",
+        "translation": "052521237521"
+      }
+    },
+    "README.zh-CN.md": {
+      "intro.block.1": {
+        "source": "4cdc4fd9e6ff",
+        "translation": "4cdc4fd9e6ff"
+      },
+      "intro.block.2": {
+        "source": "9e08d319a7ae",
+        "translation": "4096e30ba7b5"
+      },
+      "intro.block.3": {
+        "source": "0b01850b47d7",
+        "translation": "512e1c3189e6"
+      },
+      "section.1.block.1": {
+        "source": "18c6646ba8f4",
+        "translation": "f522f77d8477"
+      },
+      "section.1.heading": {
+        "source": "5473fc5c670e",
+        "translation": "2da297734d81"
+      },
+      "section.2.block.1": {
+        "source": "669fc42f9223",
+        "translation": "bb90a6d3d5e0"
+      },
+      "section.2.block.2": {
+        "source": "1482e6597893",
+        "translation": "7ee6e85a3810"
+      },
+      "section.2.block.3": {
+        "source": "110e89627ae8",
+        "translation": "f6216fb481b4"
+      },
+      "section.2.block.4": {
+        "source": "25a1335409a3",
+        "translation": "9031e467064e"
+      },
+      "section.2.heading": {
+        "source": "98304b8243bd",
+        "translation": "50ca82df59e0"
+      },
+      "section.3.block.1": {
+        "source": "26f8d61c701d",
+        "translation": "5871ca515071"
+      },
+      "section.3.heading": {
+        "source": "9ce73582483b",
+        "translation": "3a97bf8b8b00"
+      },
+      "section.4.block.1": {
+        "source": "a16563f2a0f9",
+        "translation": "8cd6cd3a5d71"
+      },
+      "section.4.heading": {
+        "source": "92fe7aeef08a",
+        "translation": "574dbdb934b8"
+      }
+    },
+    "README.zh-Hant.md": {
+      "intro.block.1": {
+        "source": "4cdc4fd9e6ff",
+        "translation": "4cdc4fd9e6ff"
+      },
+      "intro.block.2": {
+        "source": "9e08d319a7ae",
+        "translation": "e37df15cd470"
+      },
+      "intro.block.3": {
+        "source": "0b01850b47d7",
+        "translation": "376d5f54547f"
+      },
+      "section.1.block.1": {
+        "source": "18c6646ba8f4",
+        "translation": "2fac4b19226a"
+      },
+      "section.1.heading": {
+        "source": "5473fc5c670e",
+        "translation": "345ef238c029"
+      },
+      "section.2.block.1": {
+        "source": "669fc42f9223",
+        "translation": "5c71a5932af1"
+      },
+      "section.2.block.2": {
+        "source": "1482e6597893",
+        "translation": "30e805ec38d0"
+      },
+      "section.2.block.3": {
+        "source": "110e89627ae8",
+        "translation": "98b215ccb8a4"
+      },
+      "section.2.block.4": {
+        "source": "25a1335409a3",
+        "translation": "bd573ec6a42f"
+      },
+      "section.2.heading": {
+        "source": "98304b8243bd",
+        "translation": "dea0dc8ef7ed"
+      },
+      "section.3.block.1": {
+        "source": "26f8d61c701d",
+        "translation": "a4bc0c63e851"
+      },
+      "section.3.heading": {
+        "source": "9ce73582483b",
+        "translation": "3a97bf8b8b00"
+      },
+      "section.4.block.1": {
+        "source": "a16563f2a0f9",
+        "translation": "e25db1f5f2dd"
+      },
+      "section.4.heading": {
+        "source": "92fe7aeef08a",
+        "translation": "6f383182ca5c"
+      }
+    }
+  }
+}

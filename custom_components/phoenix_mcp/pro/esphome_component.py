@@ -110,7 +110,7 @@ async def _esphome_component_refusal(
 
 def _esphome_component_diff(hass: HomeAssistant, rel: str, component: str, read: EsphomeDraftRead,
                             checked: EsphomeDraftChecked) -> dict:
-    """The approval diff of a component add, both sides masked."""
+    """The approval diff of a component add, as written: only the administrator reviews it."""
     device, entities = _esphome_owner_preview(hass, rel)
     summary = (_summary("esphome_component.add.device", file=rel, component=component, device=device,
                         count=len(entities))
@@ -118,8 +118,8 @@ def _esphome_component_diff(hass: HomeAssistant, rel: str, component: str, read:
     return {
         "kind": "yaml_diff", **summary,
         "target": {"type": "file", "id": f"esphome/{rel}", "label": rel},
-        "before": _truncate(read.masked_before),
-        "after": _truncate(checked.masked_after),
+        "before": _truncate(read.before),
+        "after": _truncate(checked.after),
         "preview": {
             "file": rel, "component": component, "device": device, "entities": entities,
             # The write lands in the file only; the device runs its old firmware until an install.

@@ -141,7 +141,7 @@ async def esphome_restore_preview(
 
 
 def _esphome_restore_diff(hass: HomeAssistant, plan: EsphomeRestorePlan) -> dict:
-    """The approval diff of a restore: the current file against the version, both masked."""
+    """The approval diff of a restore: the current file against the version, as written for the administrator."""
     rel, version = plan.rel, plan.sha[:7]
     device, entities = _esphome_owner_preview(hass, rel)
     summary = (_summary("esphome_version.restore.device", file=rel, version=version, device=device,
@@ -150,8 +150,8 @@ def _esphome_restore_diff(hass: HomeAssistant, plan: EsphomeRestorePlan) -> dict
     return {
         "kind": "yaml_diff", **summary,
         "target": {"type": "file", "id": f"esphome/{rel}", "label": rel},
-        "before": _truncate(plan.masked_current) if plan.masked_current is not None else None,
-        "after": _truncate(plan.masked_target),
+        "before": _truncate(plan.current) if plan.current is not None else None,
+        "after": _truncate(plan.target),
         "preview": {
             "file": rel, "version": plan.sha, "recreates_file": plan.current is None,
             "device": device, "entities": entities,

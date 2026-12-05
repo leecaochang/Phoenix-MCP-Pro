@@ -26,7 +26,7 @@ from ..tools.recovery import _execute_restore_configuration
 from .files import _read, apply_file
 from .tool_defs import CAP_YAML_WRITE
 from .yaml_files import (
-    SNAPSHOT_TYPE, _execute_set_yaml_config, _masked, _write_text, placement_refusal, resolve_target, yaml_snapshot,
+    SNAPSHOT_TYPE, _as_written, _execute_set_yaml_config, _masked, _write_text, placement_refusal, resolve_target, yaml_snapshot,
 )
 from .yaml_mounts import protected_refusal
 
@@ -86,8 +86,10 @@ async def request_restore(
         return _tool_error(str(exc)), "invalid_request", _TOOL
     after = snapshot.get("content")
 
-    async def diff() -> dict:
-        before_shown, after_shown = await hass.async_add_executor_job(lambda: (_masked(current), _masked(after)))
+    async def diff(masked: bool = False) -> dict:
+        # The agent's confirmation reply is masked; the approval the administrator reviews is not.
+        shown = _masked if masked else _as_written
+        before_shown, after_shown = await hass.async_add_executor_job(lambda: (shown(current), shown(after)))
         return {"kind": "yaml_diff", **_summary("restore.yaml_file", label=rel),
                 "target": {"type": "file", "id": rel, "label": rel},
                 "before": before_shown, "after": after_shown}
@@ -95,7 +97,7 @@ async def request_restore(
     if args.get("snapshot_digest") is None and args.get("target_fingerprint") is None:
         return _tool_success(json.dumps({
             "status": "needs_confirmation", "recovery_id": record["id"], "side": side,
-            "snapshot_digest": digest, "target_fingerprint": fingerprint, "diff": await diff(),
+            "snapshot_digest": digest, "target_fingerprint": fingerprint, "diff": await diff(masked=True),
         })), "allowed", _TOOL
     if args.get("snapshot_digest") != digest or args.get("target_fingerprint") != fingerprint:
         return _tool_error("The selected file snapshot or the file changed; request a fresh restore receipt."), "invalid_request", _TOOL

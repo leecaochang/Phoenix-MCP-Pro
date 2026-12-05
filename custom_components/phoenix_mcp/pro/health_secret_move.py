@@ -42,7 +42,7 @@ from ..yaml_includes import (
 )
 from .files import _read_current, _Unreadable
 from .health_repair_yaml import RepairFailed, RepairRefused, parse_repair_yaml, protected_changes, read_repair_file
-from .yaml_files import RESOURCE_TYPE, _masked, _write_text
+from .yaml_files import RESOURCE_TYPE, _as_written, _write_text
 from .yaml_mounts import mount_refusal
 
 _LOGGER = logging.getLogger(__name__)
@@ -213,7 +213,7 @@ class SecretMove:
         return {
             "kind": "yaml_diff", **_summary(f"health_repair.{ACTION}", file=self.rel, count=len(self.names)),
             "target": {"type": "file", "id": self.rel, "label": self.rel},
-            "before": _masked(self.before), "after": _masked(self.after),
+            "before": _as_written(self.before), "after": _as_written(self.after),
             "preview": {"file": self.rel, "secrets_file": SECRETS_YAML, "names_added": list(self.names),
                         "keys": list(self.keys)},
         }

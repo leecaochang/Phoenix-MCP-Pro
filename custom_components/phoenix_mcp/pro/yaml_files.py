@@ -23,7 +23,7 @@ from ..catalog_text import version_summary_fields
 from ..config_recovery import ConfigurationRecoveryError
 from ..const import CAP_DENY, MAX_FILE_BYTES, REDACTION_PLACEHOLDER_RE, REDACTION_SENTINEL
 from ..data import PhoenixData
-from ..esphome_yaml import config_credential_key, mask_yaml_text
+from ..esphome_yaml import mask_yaml_text
 from ..request_authority import write_boundary
 from ..tool_common import (
     _CAP_FORBIDDEN_MESSAGE, _bind_reviewed, _gate, _record_version, _restore_ctx, _reviewed_conflict,
@@ -139,8 +139,13 @@ def _snapshot_refusal(rel: str, texts: tuple[str | None, ...], tool: str) -> Ref
     return None
 
 
+def _as_written(text: str | None) -> str | None:
+    """A diff side as written, for an approval only the administrator reviews."""
+    return None if text is None else _truncate(text)
+
+
 def _masked(text: str | None) -> str | None:
-    """A diff side with credentials masked; a side that cannot be masked is hidden whole."""
+    """A diff side with credentials masked, for a reply the agent reads; one that cannot be masked is hidden whole."""
     if text is None:
         return None
     try:
@@ -196,7 +201,7 @@ def _set_diff(rel: str, current: str | None, content: str) -> dict:
     return {
         "kind": "yaml_diff", **summary,
         "target": {"type": "file", "id": rel, "label": rel},
-        "before": _masked(current), "after": _masked(content),
+        "before": _as_written(current), "after": _as_written(content),
         "preview": {"path": rel, "bytes": len(content.encode("utf-8")), "created": current is None},
     }
 
@@ -330,17 +335,13 @@ def _prepare_patch(current: str | None, flat: dict) -> yaml_patch.PatchResult | 
 
 
 def _patch_diff(rel: str, flat: dict, before: str | None) -> dict:
-    """The approval diff of a patch: the addressed value before and after, credentials masked."""
+    """The approval diff of a patch: the addressed value before and after, as written."""
     op = flat["op"]
     path = yaml_patch.normalize_path(flat.get("key"), flat.get("path"))
     addressed = yaml_patch.describe_path(path)
     after = flat.get("content") if op != "remove" else None
-    if any(isinstance(segment, str) and config_credential_key(segment) for segment in path):
-        # A fragment under a credential-named key is a bare value with no key left to mask it by.
-        shown_before = None if before is None else REDACTION_SENTINEL
-        shown_after = None if after is None else REDACTION_SENTINEL
-    else:
-        shown_before, shown_after = _masked(before), _masked(after)
+    # Only the administrator reviews it, so both sides show as written.
+    shown_before, shown_after = _as_written(before), _as_written(after)
     return {
         "kind": "yaml_diff", **_summary(f"yaml.patch.{op}", path=addressed, file=rel),
         "target": {"type": "file", "id": rel, "label": rel},

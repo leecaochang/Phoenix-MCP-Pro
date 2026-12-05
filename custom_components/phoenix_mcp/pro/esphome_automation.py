@@ -275,7 +275,7 @@ async def _esphome_automation_refusal(
 
 
 def _esphome_automation_diff(hass: HomeAssistant, plan: EsphomeAutomationPlan, location: dict, key: str) -> dict:
-    """The approval diff of an automation change, both sides masked."""
+    """The approval diff of an automation change, as written: only the administrator reviews it."""
     rel = plan.rel
     device, entities = _esphome_owner_preview(hass, rel)
     label = esphome_location_label(location)
@@ -284,8 +284,8 @@ def _esphome_automation_diff(hass: HomeAssistant, plan: EsphomeAutomationPlan, l
     return {
         "kind": "yaml_diff", **summary,
         "target": {"type": "file", "id": f"esphome/{rel}", "label": rel},
-        "before": _truncate(plan.read.masked_before),
-        "after": _truncate(plan.checked.masked_after),
+        "before": _truncate(plan.read.before),
+        "after": _truncate(plan.checked.after),
         "preview": {
             "file": rel, "automation": label, "location": location, "replaces": plan.expected is not None,
             "device": device, "entities": entities,

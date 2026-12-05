@@ -191,15 +191,15 @@ def _esphome_owner_preview(hass: HomeAssistant, rel: str) -> tuple[str | None, l
 
 
 def _esphome_set_diff(hass: HomeAssistant, rel: str, prepared: EsphomePrepared) -> dict:
-    """The approval diff of a device file write, both sides masked."""
+    """The approval diff of a device file write, as written: only the administrator reviews it."""
     device, entities = _esphome_owner_preview(hass, rel)
     summary = (_summary("esphome_yaml.set.device", file=rel, device=device, count=len(entities))
                if device else _summary("esphome_yaml.set", file=rel))
     return {
         "kind": "yaml_diff", **summary,
         "target": {"type": "file", "id": f"esphome/{rel}", "label": rel},
-        "before": _truncate(prepared.masked_before),
-        "after": _truncate(prepared.masked_after or ""),
+        "before": _truncate(prepared.before),
+        "after": _truncate(prepared.final or ""),
         "preview": {
             "file": rel, "device": device, "entities": entities,
             # The write lands in the file only; the device runs its old firmware until an install.
@@ -353,14 +353,14 @@ def esphome_read_back_text(path: str) -> str | None:
 
 
 def _esphome_archive_diff(hass: HomeAssistant, rel: str, prepared: EsphomePrepared) -> dict:
-    """The approval diff of an archive: the masked file and every entity its device provides."""
+    """The approval diff of an archive: the file as written and every entity its device provides."""
     device, entities = _esphome_owner_preview(hass, rel)
     summary = (_summary("esphome_yaml.archive.device", file=rel, device=device, count=len(entities))
                if device else _summary("esphome_yaml.archive", file=rel))
     return {
         "kind": "yaml_diff", **summary,
         "target": {"type": "file", "id": f"esphome/{rel}", "label": rel},
-        "before": _truncate(prepared.masked_before), "after": None,
+        "before": _truncate(prepared.before), "after": None,
         "preview": {
             "file": rel, "device": device, "entities": entities,
             "device_still_running": bool(entities),

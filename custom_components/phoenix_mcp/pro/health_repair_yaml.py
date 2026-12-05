@@ -37,7 +37,7 @@ from ..yaml_includes import (
 )
 from . import yaml_patch
 from .files import _read_current, _Unreadable, apply_file
-from .yaml_files import RESOURCE_TYPE, SNAPSHOT_TYPE, _masked, _write_text, yaml_snapshot
+from .yaml_files import RESOURCE_TYPE, SNAPSHOT_TYPE, _as_written, _write_text, yaml_snapshot
 from .yaml_mounts import YAML_PROTECTED_SUBTREES, scan_mount_points
 
 _MISSING = object()
@@ -227,7 +227,7 @@ class Edit:
         return {
             "kind": "yaml_diff", **_summary(f"health_repair.{self.action}", **self.summary_params),
             "target": {"type": "file", "id": self.rel, "label": self.rel},
-            "before": _masked(self.before), "after": _masked(self.after),
+            "before": _as_written(self.before), "after": _as_written(self.after),
             "preview": {"file": self.rel, **self.preview},
         }
 

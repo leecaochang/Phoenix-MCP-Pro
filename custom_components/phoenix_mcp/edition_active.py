@@ -101,9 +101,11 @@ EDITION_SPEC = EditionSpec(
     tool_call_caps={"get_logs": ("cap_debug_read",)},
     # Settings > Logs can keep every integration's debug records; this capability at Allow reads them.
     debug_wide_read_cap=CAP_DEBUG_READ,
-    health_repair_actions=("recorder_exclude", "group_prune", "trusted_networks_remove", "secret_move", "remote_code_remove"),
+    health_repair_actions=("recorder_exclude", "recorder_keep_days", "group_prune", "trusted_networks_remove", "secret_move",
+                           "remote_code_remove"),
     health_repair_text=(
         "Phoenix MCP Pro adds recorder_exclude, which adds the entity to the Recorder's excluded entities; "
+        "recorder_keep_days, which shortens a longer recorder purge_keep_days to the 10-day default; "
         "group_prune, which removes a YAML group's missing members and reloads groups; trusted_networks_remove, "
         "which removes one trusted networks sign-in provider; secret_move, which moves a file's written-in "
         "credentials into secrets.yaml; and remote_code_remove, which removes one address on another site that "

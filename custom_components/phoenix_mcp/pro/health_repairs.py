@@ -33,7 +33,8 @@ from ..health.frontend_code import _module_urls, _own_hosts, _panel_urls, remote
 from ..request_authority import AuthorityChangedError, check_request_authority
 from ..ws_dispatch import async_lovelace_resources
 from .health_repair_plans import (
-    plan_group_prune, plan_recorder_exclude, plan_remote_code_remove, plan_trusted_networks_remove,
+    RECORDER_DEFAULT_KEEP_DAYS, plan_group_prune, plan_recorder_exclude, plan_recorder_keep_days, plan_remote_code_remove,
+    plan_trusted_networks_remove,
 )
 from .health_repair_yaml import RepairRefused
 from .health_secret_move import plan_secret_move
@@ -107,6 +108,10 @@ async def _loaded(hass: HomeAssistant, source: str, url: str, own: set[str]) -> 
     return any((address := remote_address(item, own)) is not None and address["url"] == url for item in urls)
 
 
+async def _recorder_keep_days(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    return await hass.async_add_executor_job(plan_recorder_keep_days, hass, target)
+
+
 async def _remote_code_remove(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
     source, _, url = target.partition(":")
     own = _own_hosts(hass)
@@ -117,6 +122,7 @@ async def _remote_code_remove(target: str, hass: HomeAssistant, data: Any, findi
 
 PLANS: dict[str, Plan] = {
     "recorder_exclude": _recorder_exclude,
+    "recorder_keep_days": _recorder_keep_days,
     "group_prune": _group_prune,
     "trusted_networks_remove": _trusted_networks_remove,
     "secret_move": _secret_move,
@@ -153,6 +159,9 @@ def _offer(finding: Finding) -> tuple[str, str] | None:
     if finding.section == "database" and finding.problem in ("entity_chatty", "entity_heavy") \
             and finding.manual == "yaml_edit":
         return "recorder_exclude", finding.object_id
+    if finding.problem == "database_large" and finding.manual == "yaml_edit" \
+            and isinstance(days := finding.evidence.get("history_days"), int) and days > RECORDER_DEFAULT_KEEP_DAYS:
+        return "recorder_keep_days", str(RECORDER_DEFAULT_KEEP_DAYS)
     if finding.section == "references" and finding.object_kind == "group" and finding.manual == "yaml_edit":
         return "group_prune", finding.object_id
     if finding.problem == "exposure_trusted_networks" and finding.manual == "yaml_edit":

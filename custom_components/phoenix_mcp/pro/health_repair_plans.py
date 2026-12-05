@@ -1,6 +1,7 @@
 """Health repairs that edit one YAML file: plan the exact edit, or refuse.
 
-recorder_exclude adds an entity to ``recorder: exclude: entities:``; group_prune removes the members
+recorder_exclude adds an entity to ``recorder: exclude: entities:``; recorder_keep_days shortens a
+longer ``recorder: purge_keep_days`` to Home Assistant's default; group_prune removes the members
 of a YAML group that no longer exist; trusted_networks_remove removes one trusted_networks entry
 from ``homeassistant: auth_providers:`` and never leaves no password sign-in; remote_code_remove
 removes one address on another site from ``frontend: extra_module_url`` (or its ES5 sibling),
@@ -107,6 +108,41 @@ def _add_exclusion(mount: Mount, conf: dict, prefix: list, entity_id: str, line:
         return patch_repair_text(mount.text, "append", path, entity_id), subject, "append"
     except RepairRefused:  # a list written in flow style: rewrite that one key as a block list
         return patch_repair_text(mount.text, "set", path, block_list([*entities, entity_id])), subject, "set"
+
+
+# recorder_keep_days ----------------------------------------------------------------------------
+
+# Home Assistant's own purge_keep_days default, the length a repair shortens a longer one to.
+RECORDER_DEFAULT_KEEP_DAYS = 10
+
+
+def plan_recorder_keep_days(hass: HomeAssistant, target: str) -> Edit:
+    """Set a ``recorder: purge_keep_days`` written longer than Home Assistant's default back to it."""
+    if target != str(RECORDER_DEFAULT_KEEP_DAYS):
+        raise RepairRefused(f"The Recorder's history can only be set back to {RECORDER_DEFAULT_KEEP_DAYS} days.")
+    mount = locate_domain(hass, "recorder")
+    conf = mount.value()
+    if not mount.present or not isinstance(conf, dict) or "purge_keep_days" not in conf:
+        raise RepairRefused("The Recorder's history length is not written in YAML, so there is nothing to shorten.")
+    current = conf["purge_keep_days"]
+    if not isinstance(current, int) or isinstance(current, bool):
+        raise RepairRefused("recorder purge_keep_days is not a plain number of days; edit it by hand.")
+    if current <= RECORDER_DEFAULT_KEEP_DAYS:
+        raise RepairRefused("The Recorder already keeps no more than the default history.")
+    after = patch_repair_text(mount.text, "set", [*mount.prefix, "purge_keep_days"], str(RECORDER_DEFAULT_KEEP_DAYS))
+    new_conf = parse_repair_yaml(after, mount.rel)
+    new_conf = new_conf.get("recorder") if mount.prefix else new_conf
+    if not isinstance(new_conf, dict) or new_conf.get("purge_keep_days") != RECORDER_DEFAULT_KEEP_DAYS:
+        raise RepairRefused("The change cannot be made exactly; edit purge_keep_days by hand.")
+    check_repair_edit(mount, after)
+    days = RECORDER_DEFAULT_KEEP_DAYS
+    return Edit("recorder_keep_days", target, mount.path, mount.rel, mount.text, after,
+                summary_params={"days": days, "previous_days": current, "file": mount.rel},
+                preview={"days": days, "previous_days": current, "restart_required": True},
+                result={"purge_keep_days": days, "previous_days": current, "restart_required": True,
+                        "note": "Home Assistant must restart before the Recorder keeps the shorter history. The "
+                                "next nightly purge then removes the older state rows; long-term statistics stay."},
+                version_op="set", version_subject="recorder.purge_keep_days")
 
 
 # group_prune -----------------------------------------------------------------------------------

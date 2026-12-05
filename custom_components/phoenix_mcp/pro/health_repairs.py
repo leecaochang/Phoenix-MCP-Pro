@@ -1,0 +1,189 @@
+"""Pro's Health repairs: YAML edits the checkup could only describe, made after an administrator approves.
+
+Each action joins the Health-only tool fix_security_finding (health/security_fix.py), so only a
+Health grant reaches it, always through Review. ``current`` plans the edit from the live home and the
+files as they are now, and refuses when the finding no longer holds or the spot cannot be edited
+exactly; inside an approved run it also refuses a file that differs from what Review showed. The
+scan hook offers a repair as a finding's fix only where that plan succeeds, and leaves every other
+finding with its manual step.
+
+recorder_exclude, group_prune, trusted_networks_remove and remote_code_remove edit one file
+(health_repair_plans); secret_move writes the file and secrets.yaml (health_secret_move). The
+http_bans repair is not offered: Home Assistant moved its web server settings out of YAML, which
+it reads only once and then ignores.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+import logging
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+
+from ..access_key_store import AccessKeyRecord
+from ..data import PhoenixData
+from ..edition import register_health_finding_fixer, register_health_repair
+from ..edition_types import HealthRepair
+from ..health.findings import Finding
+from ..health.fixes import security_fix
+from ..health.frontend_code import OBJECT_KIND as FRONTEND_CODE, PROBLEM as REMOTE_CODE
+from ..health.frontend_code import _module_urls, _own_hosts, _panel_urls, remote_address
+from ..request_authority import AuthorityChangedError, check_request_authority
+from ..ws_dispatch import async_lovelace_resources
+from .health_repair_plans import (
+    plan_group_prune, plan_recorder_exclude, plan_remote_code_remove, plan_trusted_networks_remove,
+)
+from .health_repair_yaml import RepairRefused
+from .health_secret_move import plan_secret_move
+
+_LOGGER = logging.getLogger(__name__)
+
+# fix_security_finding's own bound on a target; a longer one could never be called.
+_TARGET_MAX = 128
+
+Plan = Callable[[str, HomeAssistant, Any, "Finding | None"], Awaitable[Any]]
+
+
+async def _recorder_exclude(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    return await hass.async_add_executor_job(plan_recorder_exclude, hass, target)
+
+
+def _named_missing(data: Any, group_id: str, finding: Finding | None) -> list[str]:
+    """The missing members the group's open finding names: from the scan, or the stored report."""
+    if finding is not None:
+        return list(finding.evidence.get("missing_entities") or [])
+    scan = getattr(getattr(data, "health_store", None), "last_scan", None) or {}
+    for item in scan.get("findings", []):
+        if (item.get("section") == "references" and item.get("object_kind") == "group"
+                and item.get("object_id") == group_id):
+            return list((item.get("evidence") or {}).get("missing_entities") or [])
+    raise RepairRefused("No open finding names this group.")
+
+
+async def _reload_groups(hass: HomeAssistant) -> dict[str, Any]:
+    """Reload YAML groups so the pruned members drop out now; a failed reload is reported, not undone."""
+    if not hass.services.has_service("group", "reload"):
+        return {"reloaded": False}
+    check_request_authority()
+    try:
+        await hass.services.async_call("group", "reload", blocking=True)
+    except AuthorityChangedError:
+        raise
+    except Exception:  # the file is written; Home Assistant applies it at the next reload
+        _LOGGER.warning("Groups did not reload after a Health repair", exc_info=True)
+        return {"reloaded": False, "reload_failed": True}
+    return {"reloaded": True}
+
+
+async def _group_prune(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    named = _named_missing(data, target, finding)
+    known = frozenset(hass.states.async_entity_ids()) | frozenset(er.async_get(hass).entities)
+    return await hass.async_add_executor_job(plan_group_prune, hass, target, named, known, _reload_groups)
+
+
+async def _trusted_networks_remove(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    _, _, provider_id = target.partition(":")
+    if not any(provider.type == "trusted_networks" and (provider.id or "") == provider_id
+               for provider in hass.auth.auth_providers):
+        raise RepairRefused("Home Assistant no longer runs this trusted networks provider.")
+    return await hass.async_add_executor_job(plan_trusted_networks_remove, hass, target)
+
+
+async def _secret_move(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    return await hass.async_add_executor_job(plan_secret_move, hass, target)
+
+
+async def _loaded(hass: HomeAssistant, source: str, url: str, own: set[str]) -> bool:
+    """Whether Home Assistant's pages still load code from this address, from where the finding saw it."""
+    if source == "resource":
+        resources = await async_lovelace_resources(hass)
+        if resources is None or resources.mode != "yaml":
+            return False
+        urls = [item["url"] for item in resources.items if item.get("type") != "css"]
+    else:
+        urls = _module_urls(hass) if source == "module" else _panel_urls(hass)
+    return any((address := remote_address(item, own)) is not None and address["url"] == url for item in urls)
+
+
+async def _remote_code_remove(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    source, _, url = target.partition(":")
+    own = _own_hosts(hass)
+    if not await _loaded(hass, source, url, own):
+        raise RepairRefused("Home Assistant's pages no longer load code from this address here.")
+    return await hass.async_add_executor_job(plan_remote_code_remove, hass, target, own)
+
+
+PLANS: dict[str, Plan] = {
+    "recorder_exclude": _recorder_exclude,
+    "group_prune": _group_prune,
+    "trusted_networks_remove": _trusted_networks_remove,
+    "secret_move": _secret_move,
+    "remote_code_remove": _remote_code_remove,
+}
+
+
+def _repair(action: str) -> HealthRepair:
+    """The handlers fix_security_finding calls for one action."""
+    plan = PLANS[action]
+
+    async def current(target: str, hass: HomeAssistant, data: Any) -> tuple[Any, str | None]:
+        try:
+            subject = await plan(target, hass, data, None)
+        except RepairRefused as err:
+            return None, str(err)
+        return subject, None
+
+    def diff(subject: Any) -> dict:
+        return subject.diff()
+
+    async def execute(subject: Any, target: str, access_key: AccessKeyRecord, hass: HomeAssistant,
+                      data: PhoenixData) -> dict:
+        return {"action": action, **await subject.apply(hass, data, access_key)}
+
+    # The file text Review showed; the core binds its hash into the approval and checks it again.
+    return HealthRepair(current=current, diff=diff, execute=execute, reviewed=lambda subject: subject.binding)
+
+
+def _offer(finding: Finding) -> tuple[str, str] | None:
+    """(action, target) a finding could be repaired with, before checking that the edit can be made."""
+    if finding.fix is not None or finding.agent_hidden:
+        return None
+    if finding.section == "database" and finding.problem in ("entity_chatty", "entity_heavy") \
+            and finding.manual == "yaml_edit":
+        return "recorder_exclude", finding.object_id
+    if finding.section == "references" and finding.object_kind == "group" and finding.manual == "yaml_edit":
+        return "group_prune", finding.object_id
+    if finding.problem == "exposure_trusted_networks" and finding.manual == "yaml_edit":
+        return "trusted_networks_remove", finding.object_id
+    if finding.problem in ("secret_in_yaml", "secret_in_url") and finding.manual == "use_secrets":
+        return "secret_move", finding.object_id
+    if finding.object_kind == FRONTEND_CODE and finding.problem == REMOTE_CODE and finding.manual == "remote_code_yaml":
+        return "remote_code_remove", finding.object_id
+    return None
+
+
+async def offer_health_repairs(hass: HomeAssistant, data: Any, findings: list[Finding]) -> None:
+    """Give each finding a repair can fix exactly its fix; the rest keep their manual step. Changes nothing."""
+    for finding in findings:
+        offered = _offer(finding)
+        if offered is None or not offered[1] or len(offered[1]) > _TARGET_MAX:
+            continue
+        action, target = offered
+        try:
+            await PLANS[action](target, hass, data, finding)
+        except RepairRefused:
+            continue
+        except Exception:  # one finding's failure leaves it manual and the others still offered
+            _LOGGER.warning("Could not check the %s repair for a Health finding", action, exc_info=True)
+            continue
+        finding.fix = security_fix(action, target)
+        finding.manual = None
+
+
+def register_health_repairs() -> None:
+    """Bind every Pro Health repair action and the scan hook that offers them."""
+    for action in PLANS:
+        register_health_repair(action, _repair(action))
+    register_health_finding_fixer(offer_health_repairs)

@@ -12,8 +12,9 @@ from .pro.ownership import async_setup_ownership_check
 from .pro.split_hook import SPLIT_FILE_AUTHORING
 from .pro.tool_defs import (
     ADD_ESPHOME_COMPONENT, CAP_FILE_WRITE, CAP_YAML_WRITE, CAPABILITIES, CREATE_ESPHOME_DEVICE, DELETE_ESPHOME_AUTOMATION,
-    DELETE_ESPHOME_YAML, PATCH_YAML_CONFIG, RENAME_ESPHOME_DEVICE, RESTORE_ESPHOME_VERSION, SET_ESPHOME_AUTOMATION,
-    SET_ESPHOME_SECRET, SET_ESPHOME_YAML, SET_YAML_CONFIG, TOOL_ANNOTATIONS, TOOL_DEFS, TOOL_EXAMPLES, WRITE_FILE,
+    DELETE_ESPHOME_YAML, PATCH_YAML_CONFIG, RENAME_ESPHOME_DEVICE, RESTORE_ESPHOME_VERSION, SET_CORE_CONFIG,
+    SET_ESPHOME_AUTOMATION, SET_ESPHOME_SECRET, SET_ESPHOME_YAML, SET_YAML_CONFIG, TOOL_ANNOTATIONS, TOOL_DEFS,
+    TOOL_EXAMPLES, WRITE_FILE,
 )
 
 _NEEDS_BUILDER = "needs a running Device Builder; Pro's own tests approve it against a fake one"
@@ -37,6 +38,7 @@ EDITION_SPEC = EditionSpec(
     approval_seeds={
         WRITE_FILE: {"path": "www/sweep.js", "content": "// sweep\n", "expected_hash": ""},
         SET_YAML_CONFIG: {"content": "logger:\n  default: info\n", "expected_hash": ""},
+        SET_CORE_CONFIG: {"location_name": "Sweep home"},
     },
     approval_sweep_exempt={
         PATCH_YAML_CONFIG: "needs the content_hash of a file read in the same Home Assistant run; Pro's own tests approve it",
@@ -62,9 +64,11 @@ EDITION_SPEC = EditionSpec(
         CREATE_ESPHOME_DEVICE: "a new ESPHome device file no device runs yet; installing it is judged by MESA",
         SET_ESPHOME_SECRET: "a value in the ESPHome secrets.yaml; a device uses it only after an install, which MESA judges",
         DELETE_ESPHOME_YAML: "archives an ESPHome device file; the device and its entities are untouched",
+        SET_CORE_CONFIG: "Home Assistant's core configuration (location, time zone, units); it actuates no entity",
     },
     mesa_exempt_actuators={
         "pro/files.py::_execute_write_file": "frontend.reload_themes after a theme file is written; no entity target",
+        "pro/health_repairs.py::_reload_groups": "group.reload after a Health repair removed missing group members; no entity target",
     },
     file_writers={
         ("pro.files", "_write_text"): "writes a file under www/, themes/ or custom_templates/ for write_file",
@@ -76,6 +80,18 @@ EDITION_SPEC = EditionSpec(
             "removes an include-folder file that held one deleted automation, script or scene",
         ("pro.split_authoring", "create_hand_written_file"):
             "writes a new automation, script or scene file into a folder configuration.yaml includes",
+        ("pro.health_secret_move", "_write_secrets"): "adds a Health repair's moved credentials to the main secrets.yaml",
+        ("pro.health_secret_move", "_remove_secrets"):
+            "removes a secrets.yaml a Health repair created, when the move's second write failed",
     },
     authoring=SPLIT_FILE_AUTHORING,
+    health_repair_actions=("recorder_exclude", "group_prune", "trusted_networks_remove", "secret_move", "remote_code_remove"),
+    health_repair_text=(
+        "Phoenix MCP Pro adds recorder_exclude, which adds the entity to the Recorder's excluded entities; "
+        "group_prune, which removes a YAML group's missing members and reloads groups; trusted_networks_remove, "
+        "which removes one trusted networks sign-in provider; secret_move, which moves a file's written-in "
+        "credentials into secrets.yaml; and remote_code_remove, which removes one address on another site that "
+        "Home Assistant's pages load code from. Each changes only what its finding names; all but group_prune take "
+        "effect after a restart."
+    ),
 )

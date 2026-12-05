@@ -11,6 +11,7 @@ from ..edition_types import EditionCapability
 CAP_FILE_WRITE = "cap_file_write"
 CAP_YAML_WRITE = "cap_yaml_write"
 CAP_ESPHOME_WRITE = "cap_esphome_write"
+CAP_CORE_CONFIG = "cap_core_config"
 
 CAPABILITIES = (
     # Files under www/ are served to every browser at /local/, and a theme or a custom template
@@ -22,6 +23,10 @@ CAPABILITIES = (
     # A device file decides what the device's next build flashes, and a rename compiles and flashes
     # it at once, so changing, creating, restoring, archiving or renaming one is a system change.
     EditionCapability(CAP_ESPHOME_WRITE, "system"),
+    # The home's location, time zone and unit system decide when time and sun triggers fire, which
+    # units sensors show and what numeric comparisons mean. Confirm only: an administrator reviews
+    # every change, whatever the key allows.
+    EditionCapability(CAP_CORE_CONFIG, "system", confirm_only=True),
 )
 
 WRITE_FILE = "write_file"
@@ -36,6 +41,7 @@ DELETE_ESPHOME_AUTOMATION = "delete_esphome_automation"
 CREATE_ESPHOME_DEVICE = "create_esphome_device"
 RESTORE_ESPHOME_VERSION = "restore_esphome_version"
 SET_ESPHOME_SECRET = "set_esphome_secret"
+SET_CORE_CONFIG = "set_core_config"
 
 _YAML_FILE = {
     "type": "string",
@@ -454,6 +460,43 @@ TOOL_DEFS = (
             "additionalProperties": False,
         },
     },
+    {
+        "name": SET_CORE_CONFIG,
+        "description": (
+            "Ask an administrator to change Home Assistant's core configuration: the home location "
+            "(latitude, longitude, elevation and the radius of the home zone), location_name, time_zone, "
+            "country, currency, language and unit_system. Give only the fields to change. Every change "
+            "waits for an administrator to approve it in Review. You never see the stored coordinates, "
+            "and you can set new ones without reading them. A call that would leave every given field "
+            "as it is changes nothing and is refused. Once applied, time triggers, sun and zone "
+            "automations, displayed units and numeric comparisons follow the new values. The addresses "
+            "Home Assistant is reached at cannot be changed here."
+        ),
+        "cap": CAP_CORE_CONFIG,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "latitude": {"type": "number", "minimum": -90, "maximum": 90, "description": "Latitude of the home in degrees."},
+                "longitude": {"type": "number", "minimum": -180, "maximum": 180, "description": "Longitude of the home in degrees."},
+                "elevation": {"type": "integer", "description": "Elevation of the home in meters above sea level."},
+                "radius": {"type": "integer", "minimum": 0, "description": "Radius of the home zone in meters."},
+                "location_name": {"type": "string", "description": "Name of the home, e.g. Home."},
+                "time_zone": {"type": "string", "description": "IANA time zone, e.g. Europe/Amsterdam."},
+                "country": {"type": "string", "description": "ISO 3166-1 alpha-2 country code, e.g. NL."},
+                "currency": {"type": "string", "description": "ISO 4217 currency code, e.g. EUR."},
+                "language": {"type": "string", "description": "Language code, e.g. en or en-GB."},
+                "unit_system": {"type": "string", "enum": ["metric", "us_customary"], "description": "Unit system."},
+                "update_units": {
+                    "type": "boolean",
+                    "description": (
+                        "Optional, with a unit_system change only. True also switches sensors to the "
+                        "new system's suggested units. Defaults to false."
+                    ),
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
 )
 
 _WRITE_HINTS = {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False}
@@ -474,6 +517,8 @@ TOOL_ANNOTATIONS = MappingProxyType({
     RESTORE_ESPHOME_VERSION: _WRITE_HINTS,
     # Adding a name that exists is refused, and a replacement cannot be undone.
     SET_ESPHOME_SECRET: {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False},
+    # The old values are not kept anywhere Phoenix can restore them from.
+    SET_CORE_CONFIG: _WRITE_HINTS,
 })
 
 TOOL_EXAMPLES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
@@ -504,4 +549,5 @@ TOOL_EXAMPLES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     CREATE_ESPHOME_DEVICE: {"name": "garage-sensor", "friendly_name": "Garage sensor", "board_id": "esp32-c3-devkitm-1"},
     RESTORE_ESPHOME_VERSION: {"file": "living-room.yaml", "sha": "3f9c2e1a7b4d"},
     SET_ESPHOME_SECRET: {"name": "garage_api_key"},
+    SET_CORE_CONFIG: {"time_zone": "Europe/Amsterdam", "unit_system": "metric"},
 })

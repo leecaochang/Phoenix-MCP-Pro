@@ -1,0 +1,250 @@
+"""Health repairs that edit one YAML file: plan the exact edit, or refuse.
+
+recorder_exclude adds an entity to ``recorder: exclude: entities:``; group_prune removes the members
+of a YAML group that no longer exist; trusted_networks_remove removes one trusted_networks entry
+from ``homeassistant: auth_providers:`` and never leaves no password sign-in; remote_code_remove
+removes one address on another site from ``frontend: extra_module_url`` (or its ES5 sibling),
+``lovelace: resources`` or ``panel_custom``. Each planner runs in the executor over the files as
+they are now and is given what it needs from the running Home Assistant.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Collection
+from typing import Any
+
+from homeassistant.core import HomeAssistant, valid_entity_id
+from homeassistant.helpers.entityfilter import INCLUDE_EXCLUDE_BASE_FILTER_SCHEMA, convert_include_exclude_filter
+
+from ..health.frontend_code import remote_address
+from ..yaml_includes import CONFIGURATION_YAML
+from .health_repair_yaml import (
+    Edit, Mount, RepairRefused, block_list, check_repair_edit, locate_domain, packages_may_define, parse_repair_yaml,
+    patch_repair_text, remove_item,
+)
+
+_RESTART = "Restart Home Assistant for this to take effect."
+_PROTECTED_AUTH = frozenset({"homeassistant.auth_providers"})
+# Where each source of a remote-code finding is written, and the protected key that list is.
+_MODULE_KEYS = ("extra_module_url", "extra_js_url_es5")
+
+
+# recorder_exclude ------------------------------------------------------------------------------
+
+def _excluded(conf: dict, entity_id: str) -> bool:
+    """Whether a recorder configuration's include and exclude filters leave the entity out."""
+    filters: dict[str, Any] = {}
+    for key in ("include", "exclude"):
+        value = conf.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, dict):
+            raise RepairRefused(f"recorder {key} is not a mapping, so a repair cannot read it exactly.")
+        filters[key] = {name: item for name, item in value.items() if name != "event_types"}
+    try:
+        entity_filter = convert_include_exclude_filter(INCLUDE_EXCLUDE_BASE_FILTER_SCHEMA(filters))
+    except Exception:  # an invalid or tagged filter: Home Assistant would refuse it too
+        raise RepairRefused("The recorder include or exclude settings cannot be read exactly; edit them by hand.") from None
+    return not entity_filter(entity_id)
+
+
+def plan_recorder_exclude(hass: HomeAssistant, entity_id: str) -> Edit:
+    """Add an entity to the Recorder's excluded entities, creating the keys it needs."""
+    if not valid_entity_id(entity_id):
+        raise RepairRefused("The target is not an entity ID.")
+    mount = locate_domain(hass, "recorder")
+    prefix = list(mount.prefix)
+    conf = mount.value()
+    line = f"entities:\n  - {entity_id}"
+    nested = f"exclude:\n  entities:\n    - {entity_id}"
+    if not mount.present:
+        if packages_may_define(mount.root):
+            raise RepairRefused("configuration.yaml has no recorder key and a package may define one; edit it by hand.")
+        after, subject, op = patch_repair_text(mount.text, "set", prefix, nested), "recorder", "set"
+    elif conf is None:
+        if prefix:
+            after, subject, op = patch_repair_text(mount.text, "set", prefix, nested), "recorder", "set"
+        else:
+            after, subject, op = patch_repair_text(mount.text, "set", ["exclude"], line), "recorder.exclude", "set"
+    elif not isinstance(conf, dict):
+        raise RepairRefused("The recorder configuration is not a mapping of keys.")
+    else:
+        if _excluded(conf, entity_id):
+            raise RepairRefused("The Recorder already leaves this entity out.")
+        after, subject, op = _add_exclusion(mount, conf, prefix, entity_id, line)
+    new_conf = parse_repair_yaml(after, mount.rel)
+    new_conf = new_conf.get("recorder") if mount.prefix else new_conf
+    if not isinstance(new_conf, dict) or not _excluded(new_conf, entity_id):
+        raise RepairRefused("The recorder include list names this entity, so excluding it would change nothing.")
+    check_repair_edit(mount, after)
+    return Edit("recorder_exclude", entity_id, mount.path, mount.rel, mount.text, after,
+                summary_params={"entity_id": entity_id, "file": mount.rel},
+                preview={"entity_id": entity_id, "restart_required": True},
+                result={"excluded_entity": entity_id, "restart_required": True, "stored_rows_kept": True,
+                        "note": "Home Assistant must restart before the Recorder stops recording this entity. Rows "
+                                "already stored stay until they are purged."},
+                version_op=op, version_subject=subject)
+
+
+def _add_exclusion(mount: Mount, conf: dict, prefix: list, entity_id: str, line: str) -> tuple[str, str, str]:
+    """(text, changed key, op) adding the entity under an existing recorder mapping."""
+    exclude = conf.get("exclude")
+    if exclude is None:
+        return patch_repair_text(mount.text, "set", [*prefix, "exclude"], line), "recorder.exclude", "set"
+    if not isinstance(exclude, dict):
+        raise RepairRefused("recorder exclude is not a mapping of keys.")
+    entities = exclude.get("entities")
+    path = [*prefix, "exclude", "entities"]
+    subject = "recorder.exclude.entities"
+    if entities is None:
+        return patch_repair_text(mount.text, "set", path, f"- {entity_id}"), subject, "set"
+    if isinstance(entities, str):
+        members = [item.strip() for item in entities.split(",") if item.strip()]
+        return patch_repair_text(mount.text, "set", path, block_list([*members, entity_id])), subject, "set"
+    if not isinstance(entities, list) or not all(isinstance(item, str) for item in entities):
+        raise RepairRefused("recorder exclude entities is not a list of entity IDs.")
+    try:
+        return patch_repair_text(mount.text, "append", path, entity_id), subject, "append"
+    except RepairRefused:  # a list written in flow style: rewrite that one key as a block list
+        return patch_repair_text(mount.text, "set", path, block_list([*entities, entity_id])), subject, "set"
+
+
+# group_prune -----------------------------------------------------------------------------------
+
+def _members(value: Any) -> list[str] | None:
+    if isinstance(value, str):
+        return [item.strip() for item in value.split(",") if item.strip()]
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return list(value)
+    return None
+
+
+def plan_group_prune(hass: HomeAssistant, group_id: str, named: Collection[str], known: Collection[str],
+                     after_write: Callable[..., Any] | None = None) -> Edit:
+    """Remove the members a finding names that still name no entity; never every member."""
+    mount = locate_domain(hass, "group")
+    groups = mount.value()
+    if not mount.present or not isinstance(groups, dict) or group_id not in groups:
+        raise RepairRefused("This group is not defined in configuration.yaml or the one file group loads.")
+    conf = groups[group_id]
+    base = [*mount.prefix, group_id]
+    path = [*base, "entities"] if isinstance(conf, dict) else base
+    raw = conf.get("entities") if isinstance(conf, dict) else conf
+    members = _members(raw)
+    if members is None:
+        raise RepairRefused("This group's members are not a list of entity IDs.")
+    wanted = {item.lower() for item in named}
+    gone = [index for index, member in enumerate(members)
+            if member.lower() in wanted and member.lower() not in known]
+    if not gone:
+        raise RepairRefused("None of the members this finding names is missing any more.")
+    if len(gone) == len(members):
+        raise RepairRefused("Every member of this group is missing; remove the group by hand.")
+    kept = [member for index, member in enumerate(members) if index not in gone]
+    after = mount.text
+    if isinstance(raw, list):
+        try:
+            for index in reversed(gone):
+                after = patch_repair_text(after, "remove", [*path, index])
+            op = "remove"
+        except RepairRefused:  # flow style: rewrite that one key
+            after, op = patch_repair_text(mount.text, "set", path, block_list(kept)), "set"
+    else:
+        after, op = patch_repair_text(mount.text, "set", path, ", ".join(kept)), "set"
+    check_repair_edit(mount, after)
+    removed = [members[index] for index in gone]
+    return Edit("group_prune", group_id, mount.path, mount.rel, mount.text, after,
+                summary_params={"group": group_id, "count": len(removed), "file": mount.rel},
+                preview={"group": group_id, "removed": removed, "kept": len(kept)},
+                result={"group": group_id, "removed_members": removed},
+                version_op=op, version_subject=f"group.{group_id}", after_write=after_write)
+
+
+# trusted_networks_remove -----------------------------------------------------------------------
+
+def plan_trusted_networks_remove(hass: HomeAssistant, target: str) -> Edit:
+    """Remove one trusted_networks provider; refused if no password provider would remain.
+
+    When it is the only provider, auth_providers goes entirely, as Home Assistant then signs in
+    with its own password provider (core_config); an empty list would leave no way to sign in.
+    """
+    kind, _, provider_id = target.partition(":")
+    if kind != "trusted_networks":
+        raise RepairRefused("The target does not name a trusted networks provider.")
+    mount = locate_domain(hass, "homeassistant")
+    core = mount.value()
+    providers = core.get("auth_providers") if mount.present and isinstance(core, dict) else None
+    if not isinstance(providers, list):
+        raise RepairRefused("auth_providers is not a list in configuration.yaml or the file homeassistant loads.")
+    matches = [index for index, item in enumerate(providers) if isinstance(item, dict)
+               and item.get("type") == "trusted_networks" and str(item.get("id") or "") == provider_id]
+    if len(matches) != 1:
+        raise RepairRefused("This trusted networks provider is not written exactly once in auth_providers.")
+    index = matches[0]
+    remaining = [item for position, item in enumerate(providers) if position != index]
+    if remaining and not any(isinstance(item, dict) and item.get("type") == "homeassistant" for item in remaining):
+        raise RepairRefused("No Home Assistant password provider would remain, so nobody could sign in with a "
+                            "password; edit auth_providers by hand.")
+    after = remove_item(mount, mount.text, [*mount.prefix, "auth_providers"], index, len(providers))
+    check_repair_edit(mount, after, _PROTECTED_AUTH)
+    networks = providers[index].get("trusted_networks")
+    shown = [str(item) for item in (networks if isinstance(networks, list) else [networks] if networks else [])]
+    return Edit("trusted_networks_remove", target, mount.path, mount.rel, mount.text, after,
+                summary_params={"file": mount.rel},
+                preview={"networks": shown, "sign_in_asked": True, "auth_providers_removed": not remaining,
+                         "restart_required": True},
+                result={"removed_provider": target, "restart_required": True,
+                        "note": f"{_RESTART} Devices that signed in from these networks without a password will "
+                                "be asked to sign in."},
+                version_op="remove", version_subject="homeassistant.auth_providers")
+
+
+# remote_code_remove ----------------------------------------------------------------------------
+
+def _url_entries(mount: Mount, source: str) -> list[tuple[list, int, int, Any]]:
+    """Each (list path, index, list length, value) where this source writes addresses."""
+    conf = mount.value()
+    prefix = list(mount.prefix)
+    out: list[tuple[list, int, int, Any]] = []
+    if source == "module" and isinstance(conf, dict):
+        for key in _MODULE_KEYS:
+            value = conf.get(key)
+            items = value if isinstance(value, list) else [value] if isinstance(value, str) else []
+            # A single string is the key's whole value: removing it removes the key.
+            out += [([*prefix, key], index, len(items), item) for index, item in enumerate(items)]
+    elif source == "resource" and isinstance(conf, dict) and isinstance(conf.get("resources"), list):
+        items = conf["resources"]
+        out += [([*prefix, "resources"], index, len(items), item.get("url")) for index, item in enumerate(items)
+                if isinstance(item, dict) and item.get("type") != "css"]
+    elif source == "panel" and isinstance(conf, list):
+        for index, item in enumerate(conf):
+            if isinstance(item, dict):
+                out += [(prefix, index, len(conf), item.get(key)) for key in ("module_url", "js_url")]
+    return out
+
+
+def plan_remote_code_remove(hass: HomeAssistant, target: str, own_hosts: set[str]) -> Edit:
+    """Remove the one entry that loads this address; refused unless exactly one entry does."""
+    source, _, url = target.partition(":")
+    domain = {"module": "frontend", "resource": "lovelace", "panel": "panel_custom"}.get(source)
+    if domain is None or not url:
+        raise RepairRefused("The target does not name a frontend module, dashboard resource or panel address.")
+    mount = locate_domain(hass, domain)
+    if not mount.present:
+        raise RepairRefused(f"{domain} is not in configuration.yaml, so this address is set somewhere a repair "
+                            "cannot edit.")
+    hits = [(path, index, length) for path, index, length, value in _url_entries(mount, source)
+            if isinstance(value, str) and (address := remote_address(value, own_hosts)) and address["url"] == url]
+    if len(hits) != 1:
+        raise RepairRefused("This address is not written exactly once where a repair can remove it.")
+    path, index, length = hits[0]
+    after = remove_item(mount, mount.text, path, index, length)
+    allowed = frozenset({"frontend.extra_module_url"} if source == "module" else
+                        {"lovelace.resources"} if source == "resource" else set())
+    check_repair_edit(mount, after, allowed)
+    subject = ".".join(str(step) for step in ([domain] if mount.rel != CONFIGURATION_YAML else []) + path)
+    return Edit("remote_code_remove", target, mount.path, mount.rel, mount.text, after,
+                summary_params={"url": url, "file": mount.rel},
+                preview={"source": source, "url": url, "restart_required": True},
+                result={"removed_url": url, "source": source, "restart_required": True, "note": _RESTART},
+                version_op="remove", version_subject=subject or domain)

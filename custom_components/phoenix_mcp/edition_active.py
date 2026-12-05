@@ -69,6 +69,7 @@ EDITION_SPEC = EditionSpec(
     },
     mesa_exempt_actuators={
         "pro/files.py::_execute_write_file": "frontend.reload_themes after a theme file is written; no entity target",
+        "pro/health_core_settings.py::_reload_core_config": "homeassistant.reload_core_config after a Health repair set a core setting; no entity target",
         "pro/health_repairs.py::_reload_groups": "group.reload after a Health repair removed missing group members; no entity target",
     },
     file_writers={
@@ -102,7 +103,7 @@ EDITION_SPEC = EditionSpec(
     # Settings > Logs can keep every integration's debug records; this capability at Allow reads them.
     debug_wide_read_cap=CAP_DEBUG_READ,
     health_repair_actions=("recorder_exclude", "recorder_keep_days", "group_prune", "trusted_networks_remove", "secret_move",
-                           "remote_code_remove"),
+                           "remote_code_remove", "core_country", "core_currency", "core_unit_system"),
     health_repair_text=(
         "Phoenix MCP Pro adds recorder_exclude, which adds the entity to the Recorder's excluded entities; "
         "recorder_keep_days, which shortens a longer recorder purge_keep_days to the 10-day default; "
@@ -110,6 +111,8 @@ EDITION_SPEC = EditionSpec(
         "which removes one trusted networks sign-in provider; secret_move, which moves a file's written-in "
         "credentials into secrets.yaml; and remote_code_remove, which removes one address on another site that "
         "Home Assistant's pages load code from. Each changes only what its finding names; all but group_prune take "
-        "effect after a restart."
+        "effect after a restart. core_country, core_currency and core_unit_system answer Home Assistant's own repairs "
+        "for an unset country, a historic currency and the imperial unit system with the one value the home points "
+        "to (the time zone's country, the country's currency, US customary units) and take effect at once."
     ),
 )

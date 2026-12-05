@@ -36,6 +36,7 @@ from .health_repair_plans import (
     RECORDER_DEFAULT_KEEP_DAYS, plan_group_prune, plan_recorder_exclude, plan_recorder_keep_days, plan_remote_code_remove,
     plan_trusted_networks_remove,
 )
+from .health_core_settings import ACTION_FIELDS, ISSUE_ACTIONS, plan_core_setting, proposed
 from .health_repair_yaml import RepairRefused
 from .health_secret_move import plan_secret_move
 
@@ -112,6 +113,12 @@ async def _recorder_keep_days(target: str, hass: HomeAssistant, data: Any, findi
     return await hass.async_add_executor_job(plan_recorder_keep_days, hass, target)
 
 
+def _core_setting(action: str) -> Plan:
+    async def plan(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+        return await plan_core_setting(hass, action, target)
+    return plan
+
+
 async def _remote_code_remove(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
     source, _, url = target.partition(":")
     own = _own_hosts(hass)
@@ -127,6 +134,7 @@ PLANS: dict[str, Plan] = {
     "trusted_networks_remove": _trusted_networks_remove,
     "secret_move": _secret_move,
     "remote_code_remove": _remote_code_remove,
+    **{action: _core_setting(action) for action in ACTION_FIELDS},
 }
 
 
@@ -152,10 +160,14 @@ def _repair(action: str) -> HealthRepair:
     return HealthRepair(current=current, diff=diff, execute=execute, reviewed=lambda subject: subject.binding)
 
 
-def _offer(finding: Finding) -> tuple[str, str] | None:
+def _offer(hass: HomeAssistant, finding: Finding) -> tuple[str, str] | None:
     """(action, target) a finding could be repaired with, before checking that the edit can be made."""
     if finding.fix is not None or finding.agent_hidden:
         return None
+    if finding.problem == "repair_open" and finding.params.get("domain") == "homeassistant" \
+            and (action := ISSUE_ACTIONS.get(str(finding.params.get("translation_key")))) is not None:
+        value = proposed(hass, action)
+        return (action, value) if value else None
     if finding.section == "database" and finding.problem in ("entity_chatty", "entity_heavy") \
             and finding.manual == "yaml_edit":
         return "recorder_exclude", finding.object_id
@@ -176,7 +188,7 @@ def _offer(finding: Finding) -> tuple[str, str] | None:
 async def offer_health_repairs(hass: HomeAssistant, data: Any, findings: list[Finding]) -> None:
     """Give each finding a repair can fix exactly its fix; the rest keep their manual step. Changes nothing."""
     for finding in findings:
-        offered = _offer(finding)
+        offered = _offer(hass, finding)
         if offered is None or not offered[1] or len(offered[1]) > _TARGET_MAX:
             continue
         action, target = offered

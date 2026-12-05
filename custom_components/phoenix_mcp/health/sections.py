@@ -34,6 +34,7 @@ from ..const import (
 )
 from ..fault_log import read_fault_snapshot
 from ..log_read import raw_log_messages
+from ..device_semantics import device_entry_value
 from ..policy_engine import device_config_entry_ids
 from ..recorder_queries import (
     count_state_rows, oldest_stored_state, read_all_statistic_issues, read_statistic_metadata,
@@ -225,13 +226,14 @@ def _slow_starts(ctx: ScanContext) -> list[Finding]:
 async def devices(ctx: ScanContext) -> list[Finding]:
     """Devices whose every entity is unavailable, grouped under a down hub or integration."""
     by_device: dict[str, list[State]] = {}
-    left_over: list[Finding] = []
+    restored: list[tuple[State, Any]] = []
     for state in ctx.states():
         entry = ctx.entry(state.entity_id)
         if entry is None or entry.disabled_by is not None:
             continue
         if state.attributes.get("restored") is True:
-            left_over.append(_left_over(ctx, state, entry))
+            if not _owner_not_loaded(ctx, entry):
+                restored.append((state, entry))
             continue
         if (state.domain in _EXPECTED_OFFLINE_DOMAINS or entry.platform in _EXPECTED_OFFLINE_PLATFORMS
                 or entry.device_id is None):
@@ -294,10 +296,12 @@ async def devices(ctx: ScanContext) -> list[Finding]:
             )
             findings.append(finding)
             grouped.update(members)
+    # The public field: reading via_device_id on a child device is a deprecated shim.
+    hubs = {device_id: device_entry_value(item[0], "via_device_id") for device_id, item in offline.items()}
     for device_id, (device, since, down) in offline.items():
-        if device_id in grouped or (device.via_device_id in offline):
+        if device_id in grouped or hubs[device_id] in offline:
             continue
-        behind = sorted((other for other, item in offline.items() if item[0].via_device_id == device_id and other not in grouped),
+        behind = sorted((other for other in offline if hubs[other] == device_id and other not in grouped),
                         key=lambda other: ctx.device_name(offline[other][0]))
         children = [ctx.device_name(offline[other][0]) for other in behind]
         age = ctx.now - since
@@ -308,18 +312,40 @@ async def devices(ctx: ScanContext) -> list[Finding]:
             evidence={"entities": [item.entity_id for item in down[:10]]},
             manual="device_visit", affects=children, affects_ids=behind,
         ))
-    return findings + left_over
+    return findings + await _left_over(ctx, restored)
 
 
-def _left_over(ctx: ScanContext, state: State, entry: Any) -> Finding:
-    """An entity its integration no longer provides, kept only as a restored registry row."""
-    owner = ctx.hass.config_entries.async_get_entry(entry.config_entry_id) if entry.config_entry_id else None
-    return Finding(
-        "devices", "entity_left_over", "low", "entity", state.entity_id, state.name,
-        params={"integration": entry.platform, "integration_present": owner is not None},
-        area=ctx.area_name(state.entity_id), since=state.last_changed.isoformat(),
-        fix={"kind": "entity_remove", "tool": "delete_entity", "target": state.entity_id},
-    )
+def _owner_not_loaded(ctx: ScanContext, entry: Any) -> bool:
+    """The entity's config entry exists but is not running: in setup retry, failed, or unloaded.
+
+    At start Home Assistant writes a restored unavailable state for every enabled entity that has no
+    state yet, so each entity of an integration that failed to start looks left over. Removing them
+    would lose their settings and history; the integration's own finding is the thing to fix.
+    """
+    if not entry.config_entry_id:
+        return False
+    owner = ctx.hass.config_entries.async_get_entry(entry.config_entry_id)
+    return owner is not None and owner.state is not ConfigEntryState.LOADED
+
+
+async def _left_over(ctx: ScanContext, restored: list[tuple[State, Any]]) -> list[Finding]:
+    """Entities their integration no longer provides, kept only as restored registry rows.
+
+    A restored state changes at every restart, so the Recorder says how long each has been unavailable.
+    """
+    history = await _significant_history(
+        ctx, [state.entity_id for state, _entry in restored], ctx.now - timedelta(days=_HISTORY_DAYS))
+    findings = []
+    for state, entry in restored:
+        owner = ctx.hass.config_entries.async_get_entry(entry.config_entry_id) if entry.config_entry_id else None
+        since = _state_since(_history_rows(history.get(state.entity_id, [])), STATE_UNAVAILABLE, state.last_changed)
+        findings.append(Finding(
+            "devices", "entity_left_over", "low", "entity", state.entity_id, state.name,
+            params={"integration": entry.platform, "integration_present": owner is not None},
+            area=ctx.area_name(state.entity_id), since=since.isoformat(),
+            fix={"kind": "entity_remove", "tool": "delete_entity", "target": state.entity_id},
+        ))
+    return findings
 
 
 # Silent and unreliable devices -------------------------------------------------------------

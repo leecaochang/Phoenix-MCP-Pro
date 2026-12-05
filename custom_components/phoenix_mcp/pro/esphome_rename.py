@@ -335,7 +335,7 @@ async def _execute_rename_esphome_device(
         }), "invalid_request", f"esphome:{rel}"
     except BuilderError as err:
         return esphome_tools._builder_refusal(err, f"esphome:{rel}")
-    return _with_mesa_advisory(_esphome_rename_result(res, rel, new_name, args), advisory)
+    return _with_mesa_advisory(_esphome_rename_result(hass, res, rel, new_name, args), advisory)
 
 
 async def _esphome_rename_refusal(hass: HomeAssistant, access_key: AccessKeyRecord, rel: str, err: BuilderCommandError) -> Result:
@@ -350,7 +350,7 @@ async def _esphome_rename_refusal(hass: HomeAssistant, access_key: AccessKeyReco
     return _tool_error(message), "invalid_request", f"esphome:{rel}"
 
 
-def _esphome_rename_result(res: Any, rel: str, new_name: str, args: dict) -> Result:
+def _esphome_rename_result(hass: HomeAssistant, res: Any, rel: str, new_name: str, args: dict) -> Result:
     """Report the queued chain, or the configuration-only rename, never guessing at a reply it cannot read."""
     result = res.result if isinstance(res.result, dict) else {}
     raw_job = result.get("job")
@@ -372,7 +372,12 @@ def _esphome_rename_result(res: Any, rel: str, new_name: str, args: dict) -> Res
                         "ESPHome dashboard directly before doing anything else." + (f" {note}" if note else "")),
         }), "invalid_request", f"esphome:{rel}"
     if job_id:
-        body.update(job_id=job_id, tail_job_id=esphome_rename_job_id(result.get("tail_job")),
+        # The upload runs under the old configuration, which the rename removes: both jobs are
+        # judged by the renamed file, so they can be followed to the end.
+        tail_id = esphome_rename_job_id(result.get("tail_job"))
+        for started in (job_id, tail_id):
+            esphome_tools._esphome_remember_job(hass, started, body["new_file"])
+        body.update(job_id=job_id, tail_job_id=tail_id,
                     status=(raw_job or {}).get("status", "queued") if isinstance(raw_job, dict) else "queued",
                     note=_ESPHOME_RENAME_NOTE)
     else:

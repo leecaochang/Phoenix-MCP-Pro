@@ -4,7 +4,9 @@ The Device Builder renders the change over the text Phoenix read without saving 
 (automations/upsert or automations/delete with save false) and answers with a line splice,
 which Phoenix applies locally and shows masked on both sides. The approved write is the same
 command with save true and, for an automation already there, `expected` set to the raw YAML
-automations/parse reported for it, which the Builder compares before writing. Phoenix compares
+automations/parse reported for it, which the Builder compares before writing. A delete that
+empties its section (ESPHome rejects `interval:` alone) drops that key too and is saved whole with
+devices/update_config, guarded by the text Phoenix read. Phoenix compares
 that YAML with its own read as data and never relays it. A write is kept in Changes as esphome_yaml.
 """
 
@@ -21,7 +23,9 @@ from ..catalog_text import diff_summary_fields as _summary
 from ..data import PhoenixData
 from ..esphome_builder import BuilderAuthRequired, BuilderCommandError, BuilderError
 from ..esphome_constants import ESPHOME_BUILDER_REQUEST_TIMEOUT_SECONDS
-from ..esphome_yaml import apply_line_splice
+import yaml
+
+from ..esphome_yaml import YamlParseError, _compose, _keys, apply_line_splice
 from ..request_authority import check_request_authority, write_boundary
 from ..tool_common import (
     _CAP_FORBIDDEN_MESSAGE, _bind_reviewed, _gate, _record_version, _reviewed_conflict, _tool_error,
@@ -146,12 +150,57 @@ def esphome_apply_splice(before: str, result: Any) -> str | None:
         return None
 
 
+def _esphome_emptied(node: Any) -> bool:
+    """Whether a value node is the empty value a delete leaves where a list or mapping stood."""
+    return isinstance(node, yaml.ScalarNode) and node.value == "" and not str(node.tag).startswith("!")
+
+
+def esphome_drop_emptied(before: str, after: str) -> str:
+    """``after`` without the keys a delete left empty, which ESPHome rejects (`interval:` alone).
+
+    A key is dropped when it held a non-empty list or mapping in ``before`` and holds nothing in
+    ``after``, at any depth reached through mappings. A blank line left doubled by the drop goes too.
+    """
+    try:
+        old, new = _compose(before), _compose(after)
+    except YamlParseError:
+        return after
+    drop: list[int] = []
+
+    def walk(was: Any, now: Any) -> None:
+        if not isinstance(was, yaml.MappingNode) or not isinstance(now, yaml.MappingNode):
+            return
+        earlier = _keys(was)
+        for key, value in now.value:
+            prior = earlier.get(key.value) if isinstance(key, yaml.ScalarNode) else None
+            if prior is None:
+                continue
+            if _esphome_emptied(value) and isinstance(prior, (yaml.SequenceNode, yaml.MappingNode)) and prior.value:
+                drop.append(key.start_mark.line)
+            else:
+                walk(prior, value)
+    walk(old, new)
+    if not drop:
+        return after
+    lines = after.splitlines(keepends=True)
+    for index in sorted(drop, reverse=True):
+        del lines[index]
+        if index > 0 and not lines[index - 1].strip() and (index >= len(lines) or not lines[index].strip()):
+            del lines[index - 1]
+    return "".join(lines)
+
+
 class EsphomeAutomationPlan:
-    """What a reviewed automation change will send and leave: the read, the checked result, `expected`."""
+    """What a reviewed automation change will send and leave: the read, the checked result, `expected`.
+
+    ``whole_file`` marks a delete that also drops the section it emptied: the Builder's own delete
+    would leave that section empty, so the file is saved whole, guarded by the text Phoenix read.
+    """
 
     def __init__(self, path: str, rel: str, read: EsphomeDraftRead, checked: EsphomeDraftChecked,
-                 expected: str | None) -> None:
+                 expected: str | None, whole_file: bool = False) -> None:
         self.path, self.rel, self.read, self.checked, self.expected = path, rel, read, checked, expected
+        self.whole_file = whole_file
 
 
 async def esphome_automation_preview(
@@ -197,12 +246,15 @@ async def esphome_automation_preview(
     if after is None:
         return _esphome_refused("The ESPHome Device Builder answered in a shape this version of Phoenix MCP "
                                 "cannot read; nothing was written.", rel)
+    spliced = after
+    if deleting:
+        after = await hass.async_add_executor_job(esphome_drop_emptied, read.before, spliced)
     checked = await hass.async_add_executor_job(esphome_draft_check, hass, rel, read.before, after)
     if isinstance(checked, str):
         return _esphome_refused(checked, rel)
     if not await esphome_after_in_scope(hass, access_key, rel, read.before, after, checked.declared):
         return _tool_error(esphome_tools._ESPHOME_NOT_FOUND), "denied", f"esphome:{rel}"
-    return EsphomeAutomationPlan(path, rel, read, checked, expected)
+    return EsphomeAutomationPlan(path, rel, read, checked, expected, whole_file=after != spliced)
 
 
 async def _esphome_automation_refusal(
@@ -304,7 +356,11 @@ async def _esphome_automation_execute(
     if plan.expected is not None:
         request["expected"] = plan.expected
     try:
-        if deleting:
+        if plan.whole_file:
+            await esphome_tools.async_builder_command(
+                hass, url, "devices/update_config", {"configuration": rel, "content": after, "expected": before},
+                timeout_seconds=ESPHOME_BUILDER_REQUEST_TIMEOUT_SECONDS)
+        elif deleting:
             await esphome_tools.async_builder_command(
                 hass, url, "automations/delete", request, timeout_seconds=ESPHOME_BUILDER_REQUEST_TIMEOUT_SECONDS)
         else:

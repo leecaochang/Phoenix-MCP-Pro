@@ -85,6 +85,8 @@ EDITION_SPEC = EditionSpec(
             "removes a secrets.yaml a Health repair created, when the move's second write failed",
     },
     authoring=SPLIT_FILE_AUTHORING,
+    # A Health fix of a hand-written automation, script or scene file needs Write YAML; it waits for approval.
+    health_caps={CAP_YAML_WRITE: "confirm"},
     health_repair_actions=("recorder_exclude", "group_prune", "trusted_networks_remove", "secret_move", "remote_code_remove"),
     health_repair_text=(
         "Phoenix MCP Pro adds recorder_exclude, which adds the entity to the Recorder's excluded entities; "

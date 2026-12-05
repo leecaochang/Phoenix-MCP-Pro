@@ -4,11 +4,16 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Daily, so a new Home Assistant manifest rule is caught even with no commits.
+    - cron: "23 5 * * *"
   workflow_dispatch:
 
-# The job only reads the checkout and reports a result. The build itself and the
-# test suites run before each commit, against the Phoenix MCP commit that
-# PROVENANCE.json names.
+# Least privilege: both the gate and the scheduled compatibility canary only
+# read the checkout and report a result. The gate pins the action's wrapper by
+# SHA, but that wrapper runs the untagged ghcr.io/home-assistant/hassfest image,
+# so both jobs run whatever that image holds on the day; the canary follows the
+# newest wrapper as well. The test suites are in tests.yml.
 permissions:
   contents: read
 
@@ -20,6 +25,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The jobs only read the checkout; keep the job token out of .git/config.
           persist-credentials: false
       - name: Hassfest
         uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235
+
+  compatibility-canary:
+    name: Hassfest current-rules canary
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The jobs only read the checkout; keep the job token out of .git/config.
+          persist-credentials: false
+      - name: Hassfest current rules
+        # This isolated scheduled job intentionally follows upstream so a new
+        # manifest rule is visible without making a mutable ref a merge gate.
+        uses: home-assistant/actions/hassfest@master

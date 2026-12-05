@@ -1,0 +1,32 @@
+name: Assemble Phoenix MCP Pro for testing
+description: >
+  Check out the Phoenix MCP commit that PROVENANCE.json names into core/ and put this repository's
+  committed integration in place of the core's own, so the core's tests run against the files that
+  ship. Run it after checking out this repository.
+
+runs:
+  using: composite
+  steps:
+    - name: Read the core commit from PROVENANCE.json
+      id: provenance
+      shell: bash
+      run: |
+        python3 - <<'PY' >> "$GITHUB_OUTPUT"
+        import json
+        data = json.load(open("PROVENANCE.json", encoding="utf-8"))
+        print(f"core_repository={data['core_repository'].removeprefix('https://github.com/')}")
+        print(f"core_commit={data['core_commit']}")
+        PY
+    - name: Check out Phoenix MCP at that commit
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: ${{ steps.provenance.outputs.core_repository }}
+        ref: ${{ steps.provenance.outputs.core_commit }}
+        path: core
+        # The core is only read; keep the job token out of its .git/config.
+        persist-credentials: false
+    - name: Replace the core's integration with the Pro integration
+      shell: bash
+      run: |
+        rm -rf core/custom_components/phoenix_mcp
+        cp -R custom_components/phoenix_mcp core/custom_components/phoenix_mcp

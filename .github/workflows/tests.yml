@@ -1,0 +1,151 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege: this workflow only reads the checkouts and reports results.
+permissions:
+  contents: read
+
+# This repository holds the built integration, not the sources it is built from. The jobs below
+# test what ships: they check out the Phoenix MCP commit PROVENANCE.json names, replace the core's
+# integration with the committed one, and run the core's own suites against it.
+#
+# Two things the build produces are not in this repository, so the jobs reproduce or skip them:
+#   - frontend_src/guide/tool_reference.json is generated from the integration. The build
+#     rewrites it; the jobs do the same before the tests, as the build does.
+#   - frontend_src/edition/active.ts is the panel's copy of the edition constants. Three tests
+#     compare it with the backend, and it is a build input, so they are skipped here and run
+#     by the build.
+jobs:
+  provenance:
+    name: Shipped files match PROVENANCE.json
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The jobs only read the checkout; keep the job token out of .git/config.
+          persist-credentials: false
+      - name: Compare every shipped file with its recorded hash
+        # A hand edit of the integration, a file added or removed, or a manifest version that no
+        # longer matches the build record fails here, before any test runs.
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+
+          record = json.loads(Path("PROVENANCE.json").read_text(encoding="utf-8"))
+          package = Path("custom_components/phoenix_mcp")
+          shipped = {
+              path.relative_to(package).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+              for path in sorted(package.rglob("*"))
+              if path.is_file() and "__pycache__" not in path.parts and path.name != ".DS_Store"
+          }
+          recorded = record["files"]
+          problems = [f"changed: {name}" for name in sorted(shipped.keys() & recorded.keys())
+                      if shipped[name] != recorded[name]]
+          problems += [f"not recorded: {name}" for name in sorted(shipped.keys() - recorded.keys())]
+          problems += [f"missing: {name}" for name in sorted(recorded.keys() - shipped.keys())]
+          version = json.loads((package / "manifest.json").read_text(encoding="utf-8"))["version"]
+          if version != record["version"]:
+              problems.append(f"manifest version {version} differs from the recorded {record['version']}")
+          if problems:
+              print("\n".join(problems[:50]))
+              sys.exit(f"{len(problems)} difference(s) from PROVENANCE.json")
+          print(f"{len(shipped)} files match PROVENANCE.json (core {record['core_commit'][:12]}, version {record['version']})")
+          PY
+
+  ha-floor:
+    name: Home Assistant 2026.11 runtime compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The jobs only read the checkout; keep the job token out of .git/config.
+          persist-credentials: false
+      - uses: ./.github/actions/assemble
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install the matched floor test stack
+        # The floor is the homeassistant value in hacs.json. The test package does not pull in
+        # pytest-timeout, which pyproject.toml configures; its bluetooth extra brings
+        # aiohasupervisor for the Matter, Z-Wave and Supervisor tests.
+        run: python -m pip install "pytest-homeassistant[bluetooth,radio-frequency]==2026.11.0" pytest-timeout
+      - name: Install the compiler required by HA audio dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential
+      - name: Install integration and component requirements with HA constraints
+        working-directory: core
+        run: python tests/ha_floor_dependencies.py
+      - name: Regenerate the Tool Reference for the Pro tools
+        # The build does this before its tests; the core's committed copy lists Marketplace's tools.
+        working-directory: core
+        run: python -c "from tests.tool_reference_build import write; write()"
+      - name: Import every module and run the suite
+        working-directory: core
+        run: |
+          python - <<'PY'
+          import importlib
+          import pkgutil
+          import custom_components.phoenix_mcp as package
+
+          prefix = f"{package.__name__}."
+          names = sorted(module.name for module in pkgutil.walk_packages(package.__path__, prefix)
+                         if ".mesa_core" not in module.name)
+          for name in names:
+              importlib.import_module(name)
+          print(f"Imported {len(names)} Phoenix modules on Home Assistant 2026.11.0")
+          PY
+          python -m pytest -q tests/ \
+            --deselect tests/test_edition.py::test_the_panel_names_the_same_edition_and_capabilities \
+            --deselect tests/test_edition.py::test_the_panel_offers_the_wide_debug_capture_exactly_when_the_edition_does \
+            --deselect tests/test_edition.py::test_the_panel_grants_personas_what_the_edition_does
+
+  pytest:
+    name: Python (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The jobs only read the checkout; keep the job token out of .git/config.
+          persist-credentials: false
+      - uses: ./.github/actions/assemble
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # Matches the pinned test stack in the core's requirements_test.txt
+          # (pytest-homeassistant pins the matching homeassistant).
+          python-version: "3.14"
+      - name: Install test dependencies
+        working-directory: core
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements_test.txt
+      - name: Regenerate the Tool Reference for the Pro tools
+        # The build does this before its tests; the core's committed copy lists Marketplace's tools.
+        working-directory: core
+        run: python -c "from tests.tool_reference_build import write; write()"
+      - name: Lint (pyflakes)
+        working-directory: core
+        run: python -m pyflakes custom_components/phoenix_mcp tests scripts
+      - name: Typecheck (mypy)
+        # The core's configuration, including the Pro modules: the package it checks is the
+        # one this repository ships.
+        working-directory: core
+        run: python -m mypy
+      - name: Run pytest
+        # No coverage gate: the core's floors measure the core's own tests, and the Pro modules
+        # are exercised by the Pro test suite, which is not part of this repository.
+        working-directory: core
+        run: >-
+          python -m pytest -q
+          --deselect tests/test_edition.py::test_the_panel_names_the_same_edition_and_capabilities
+          --deselect tests/test_edition.py::test_the_panel_offers_the_wide_debug_capture_exactly_when_the_edition_does
+          --deselect tests/test_edition.py::test_the_panel_grants_personas_what_the_edition_does

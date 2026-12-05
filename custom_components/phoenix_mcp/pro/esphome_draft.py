@@ -160,10 +160,17 @@ def esphome_json_refusal(value: Any, name: str, max_chars: int) -> str | None:
     return None
 
 
-def esphome_after_in_scope(
-    hass: HomeAssistant, access_key: AccessKeyRecord, rel: str, declared: DeclaredDevice | None,
+async def esphome_after_in_scope(
+    hass: HomeAssistant, access_key: AccessKeyRecord, rel: str, before: str | None, after: str,
+    declared: DeclaredDevice | None,
 ) -> bool:
-    """Whether the key may write the file as the change leaves it: every owner the new text names, too."""
+    """Whether the key may write the file as the change leaves it: every owner the new text names, too.
+
+    A change to the file on disk (``before``) that keeps what decides its device is judged by the
+    Device Builder's answer for that file, as core's own file checks are.
+    """
+    if before is not None:
+        declared = await esphome_tools._esphome_draft_declared(hass, access_key, rel, before, after, declared)
     return esphome_tools._esphome_file_in_scope(hass, access_key, rel, write=True, declared=declared)
 
 

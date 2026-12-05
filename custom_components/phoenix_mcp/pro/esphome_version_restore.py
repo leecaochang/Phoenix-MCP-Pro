@@ -135,7 +135,7 @@ async def esphome_restore_preview(
     if current is not None and esphome_same_text(current, target):
         return _esphome_refused("The file already holds that version; nothing to restore.", rel)
     # The version may name another device than the file does now: every owner it names needs scope too.
-    if not esphome_after_in_scope(hass, access_key, rel, declared):
+    if not await esphome_after_in_scope(hass, access_key, rel, current, target, declared):
         return _tool_error(esphome_tools._ESPHOME_NOT_FOUND), "denied", resource
     return EsphomeRestorePlan(path, rel, sha, current, target, masked_current, masked_target)
 

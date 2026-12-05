@@ -22,7 +22,7 @@ from ..const import CAP_ALLOW, CAP_CONFIRM
 from ..request_authority import AuthorityChangedError, _approved_exec_ctx, request_authority
 from ..tool_common import _restore_ctx
 from ..yaml_includes import (
-    CONFIGURATION_YAML, MSG_CHANGED_WHILE_WRITING, DomainLayout, DomainTarget, LocatedEntry, OpResult,
+    CONFIGURATION_YAML, HAND_WRITTEN_REVIEW, MSG_CHANGED_WHILE_WRITING, DomainLayout, DomainTarget, LocatedEntry, OpResult,
     PhoenixSafeLoader, TaggedValue, _refuse_if_abandoned, dump_tagged, encode_tags, in_existing_line_ending,
     is_secrets_file, load_tagged,
 )
@@ -38,9 +38,8 @@ _SPLIT_UNSAFE_NAME = re.compile(r"[^a-z0-9_-]+")
 _SPLIT_FILE_ID = re.compile(r"[a-z0-9_]+")
 
 MSG_SPLIT_CONFIRM = (
-    "Changing hand-written {domain} YAML needs a person's approval for this access key, and its {domain} "
-    "changes are not sent for approval, so nothing was written. An administrator can set its {domain} "
-    "capability to Confirm."
+    "Changing hand-written {domain} YAML needs a person's approval for this access key, so nothing was "
+    "written without one."
 )
 MSG_SPLIT_SHARED = (
     "Phoenix MCP changes a hand-written {domain} file only when configuration.yaml loads it for {domain} "
@@ -68,8 +67,10 @@ def _split_caller_refusal(domain: str, refusal: OpResult) -> OpResult | None:
     """None when the caller may write hand-written YAML for this domain, else the refusal to give.
 
     An admin restore may. Otherwise the request's current key needs cap_yaml_write: Allow, or Confirm
-    when a person approved this write or the domain capability sends it for approval. A job with no
-    caller, a key no longer current, and a key without the capability get the core's own refusal.
+    when a person approved this write or the domain capability sends it for approval. At Confirm with
+    the domain capability at Allow, the change is admitted after review: the tool sends it to a person
+    (HAND_WRITTEN_REVIEW), and any other path refuses it. A job with no caller, a key no longer
+    current, and a key without the capability get the core's own refusal.
     """
     if _restore_ctx.get() is not None:
         return None
@@ -88,7 +89,7 @@ def _split_caller_refusal(domain: str, refusal: OpResult) -> OpResult | None:
         return refusal
     if _approved_exec_ctx.get() or effective_cap(key, _SPLIT_DOMAIN_CAPS[domain]) == CAP_CONFIRM:
         return None
-    return _split_refused(MSG_SPLIT_CONFIRM.format(domain=domain))
+    return _split_refused(MSG_SPLIT_CONFIRM.format(domain=domain), HAND_WRITTEN_REVIEW)
 
 
 def _split_file_refusal(path: str, domain: str, config_dir: str) -> OpResult | None:

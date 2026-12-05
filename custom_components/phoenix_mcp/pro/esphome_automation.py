@@ -200,7 +200,7 @@ async def esphome_automation_preview(
     checked = await hass.async_add_executor_job(esphome_draft_check, hass, rel, read.before, after)
     if isinstance(checked, str):
         return _esphome_refused(checked, rel)
-    if not esphome_after_in_scope(hass, access_key, rel, checked.declared):
+    if not await esphome_after_in_scope(hass, access_key, rel, read.before, after, checked.declared):
         return _tool_error(esphome_tools._ESPHOME_NOT_FOUND), "denied", f"esphome:{rel}"
     return EsphomeAutomationPlan(path, rel, read, checked, expected)
 

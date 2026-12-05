@@ -86,7 +86,7 @@ async def esphome_component_preview(
     checked = await hass.async_add_executor_job(esphome_draft_check, hass, rel, read.before, merged)
     if isinstance(checked, str):
         return _esphome_refused(checked, rel), path, rel, None, None
-    if not esphome_after_in_scope(hass, access_key, rel, checked.declared):
+    if not await esphome_after_in_scope(hass, access_key, rel, read.before, merged, checked.declared):
         return (_tool_error(esphome_tools._ESPHOME_NOT_FOUND), "denied", f"esphome:{rel}"), path, rel, None, None
     return None, path, rel, read, checked
 

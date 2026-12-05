@@ -11,7 +11,8 @@ from .edition_types import EDITION_PRO, EditionSpec
 from .pro.ownership import async_setup_ownership_check
 from .pro.split_hook import SPLIT_FILE_AUTHORING
 from .pro.tool_defs import (
-    ADD_ESPHOME_COMPONENT, CAP_DEBUG_READ, CAP_FILE_WRITE, CAP_YAML_WRITE, CAPABILITIES, CREATE_ESPHOME_DEVICE, DELETE_ESPHOME_AUTOMATION,
+    ADD_ESPHOME_COMPONENT, CAP_CORE_CONFIG, CAP_DEBUG_READ, CAP_ESPHOME_WRITE, CAP_FILE_WRITE, CAP_YAML_WRITE,
+    CAPABILITIES, CREATE_ESPHOME_DEVICE, DELETE_ESPHOME_AUTOMATION,
     DELETE_ESPHOME_YAML, PATCH_YAML_CONFIG, RENAME_ESPHOME_DEVICE, RESTORE_ESPHOME_VERSION, SET_CORE_CONFIG,
     SET_ESPHOME_AUTOMATION, SET_ESPHOME_SECRET, SET_ESPHOME_YAML, SET_YAML_CONFIG, TOOL_ANNOTATIONS, TOOL_DEFS,
     TOOL_EXAMPLES, WRITE_FILE,
@@ -87,6 +88,15 @@ EDITION_SPEC = EditionSpec(
     authoring=SPLIT_FILE_AUTHORING,
     # A Health fix of a hand-written automation, script or scene file needs Write YAML; it waits for approval.
     health_caps={CAP_YAML_WRITE: "confirm"},
+    # What each persona gains in Pro, all at Confirm so every change still waits for a person (user, 2026-12-05).
+    persona_caps={
+        "home_admin": {CAP_YAML_WRITE: "confirm", CAP_FILE_WRITE: "confirm", CAP_ESPHOME_WRITE: "confirm",
+                       CAP_CORE_CONFIG: "confirm"},
+        "automation_builder": {CAP_YAML_WRITE: "confirm"},
+        "power_user": {CAP_YAML_WRITE: "confirm"},
+        "dashboard_designer": {CAP_FILE_WRITE: "confirm"},
+        "esphome": {CAP_ESPHOME_WRITE: "confirm"},
+    },
     # get_logs reads every integration's captured debug records only for a key holding cap_debug_read.
     tool_call_caps={"get_logs": ("cap_debug_read",)},
     # Settings > Logs can keep every integration's debug records; this capability at Allow reads them.

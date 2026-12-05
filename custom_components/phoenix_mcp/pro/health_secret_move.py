@@ -319,8 +319,8 @@ def plan_secret_move(hass: HomeAssistant, target: str) -> SecretMove:
     secrets_path = os.path.join(config_dir, SECRETS_YAML)
     secrets_before: str | None = None
     for candidate in _chain(config_dir, path):
-        found_text, names = _secrets_names(candidate)
-        taken |= names
+        found_text, candidate_names = _secrets_names(candidate)
+        taken |= candidate_names
         if candidate == secrets_path:
             secrets_before = found_text
     names: list[str] = []

@@ -1,6 +1,6 @@
 {
   "core_repository": "https://github.com/leecaochang/Phoenix-MCP",
-  "core_commit": "e2e03f6e4ea079131d8a55fb2d5eb21c6cdb51ea",
+  "core_commit": "d96fd5942a55e27cd2ce6c858d495a5f3ba8108d",
   "version": "2.4.0",
   "files": {
     "__init__.py": "98a0ab412c6ba7ae0655df848188da81c6ce58163463e9bc725f5e858035bd73",
@@ -280,10 +280,10 @@
     "routing/decision_history.py": "28aa625cfc825021312961dfcf6f09a65db3af5f2491a68c8de1ed234b4ff257",
     "routing/decision_identity.py": "97a6e7428b0492961860126aa67f6667b19c39b93ebd492fc908d33ef138bf53",
     "routing/decision_metrics.py": "8559f9c3cafc94e483f2644ac8cf98d753832054afff3ee65e45032d3c17cd4b",
-    "routing/decision_provider.py": "7f8cc1fb18c91222452b463cf5e56a348de8b84b2a75e4122ac60542b9ec0cbd",
+    "routing/decision_provider.py": "d3cdaf64eec59e6f76ea170285390b84778531038bd17569e55c297f84567ea6",
     "routing/decision_reference.py": "7373dea897acacd925cd1ccf2c5efdac9140b7b5a89cb75ab377ba20ad659f02",
     "routing/decision_shadow.py": "f5228b1addd8379e55101ca89add61f3e79146572c2e8dd8367775f664ac1e2b",
-    "routing/decision_targets.py": "7a1c54ba083cf09cf9ce06b863529f54efc6a457c81b16d758f607229486db49",
+    "routing/decision_targets.py": "04d354d6390241aaee718fe7a061a83836faa72ab9bfbae0bd1e9fa06ea230d6",
     "routing/decision_types.py": "c750fe32f2c51ecfa28a37e0b6496462a3653b260d08933a3f244da6868ea3fc",
     "routing/intent_recognition.py": "dc562ee757aa2df88d756cfc3b1ce38e58a6f0a8fa018d065ab21f9f9176d6f8",
     "routing/numeric_evidence.py": "0d413131f79080bffbc5134a1910ea18b2fb4e1b2a48a417851ab6069fade771",

@@ -15,9 +15,9 @@ Usage:
     python scripts/build_pro.py [--core REF] [--version X.Y.Z[.N]] [--skip-tests]
     python scripts/build_pro.py --check [--core REF]   rebuild and compare, writing nothing
 
---check compares every shipped file, the Guide files included. It exits 1 when a file differs and 2
-when only panel bundles differ (the bundler may not be byte-stable, so that is reported, never taken
-as a match). It refuses --skip-frontend, which leaves nothing in frontend/ to compare.
+--check compares every shipped file, panel bundles and Guide files included, and exits 1 when any
+file differs: a rebuild of the same core commit and overlay is byte-identical. It refuses
+--skip-frontend, which leaves nothing in frontend/ to compare.
 
 REF defaults to the core checkout's HEAD. The version defaults to the core manifest's; a Pro-only
 fix adds a fourth part (2.4.0.1). The core checkout defaults to ../phoenix-mcp, and its venv/ and
@@ -62,9 +62,6 @@ ADDED = {
     OVERLAY / "tests" / "pro": Path("tests/pro"),
 }
 _VERSION = re.compile(r"^\d+\.\d+\.\d+(\.\d+)?$")
-# The panel bundles and their revision stamps. The bundler may not be byte-stable, so --check
-# reports their byte differences apart from every other file and never takes them as a match.
-_BUNDLE = re.compile(r"^frontend/[^/]+\.js(\.version)?$")
 
 
 def fail(message: str) -> None:
@@ -170,29 +167,18 @@ def provenance(commit: str, version: str, package: Path) -> dict:
             "version": version, "files": file_hashes(package)}
 
 
-def compare(built: dict, committed: dict) -> tuple[list[str], list[str]]:
-    """(files that differ, panel bundles whose bytes differ). A file on one side only always differs."""
+def compare(built: dict, committed: dict) -> list[str]:
+    """The shipped files whose bytes differ; a file on one side only always differs."""
     ours, theirs = built["files"], committed.get("files", {})
-    differ: list[str] = []
-    bundles: list[str] = []
-    for name in sorted(set(ours) | set(theirs)):
-        if ours.get(name) == theirs.get(name):
-            continue
-        (bundles if _BUNDLE.match(name) and name in ours and name in theirs else differ).append(name)
-    return differ, bundles
+    return [name for name in sorted(set(ours) | set(theirs)) if ours.get(name) != theirs.get(name)]
 
 
 def report_check(built: dict, committed: dict) -> int:
-    """Print what --check found and return its exit status: 0 all match, 1 a file differs, 2 only bundles."""
-    differ, bundles = compare(built, committed)
+    """Print what --check found and return its exit status: 0 when every file matches, 1 otherwise."""
+    differ = compare(built, committed)
     if differ:
         print("build_pro: the committed build differs from a rebuild: " + ", ".join(differ[:20]), file=sys.stderr)
         return 1
-    if bundles:
-        total = sum(1 for name in built["files"] if _BUNDLE.match(name))
-        print(f"build_pro: every other file matches a rebuild, but {len(bundles)} of {total} panel bundle files "
-              "differ, so the bundles are not verified: " + ", ".join(bundles), file=sys.stderr)
-        return 2
     print("build_pro: the committed build matches a rebuild, panel bundles and Guide files included")
     return 0
 

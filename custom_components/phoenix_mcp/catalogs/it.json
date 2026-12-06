@@ -340,6 +340,7 @@
         "provider_retry_exhausted": "Il provider non ha risposto dopo nuovi tentativi per circa {seconds} s. {detail}",
         "provider_silent": "Il provider non ha inviato nulla per {seconds} s, quindi la richiesta è stata interrotta.",
         "provider_transient": "Il provider è temporaneamente non disponibile.",
+        "plan_limit": "Il limite di utilizzo del piano del provider è stato raggiunto. Si azzera quando termina la finestra di utilizzo del piano, oppure puoi aggiungere credito e attivare l’uso automatico del credito. Non verrà ritentata.",
         "quota": "L'account del provider ha esaurito il credito o ha raggiunto il limite di spesa. Non verrà ritentata.",
         "rate_limit": "Il provider è temporaneamente non disponibile.",
         "request_too_large": "Questo messaggio è troppo grande per essere inviato. Accorcialo, rimuovi le immagini o avvia una nuova conversazione con /clear.",
@@ -751,6 +752,8 @@
       "zigbee_reconfigure.body": "Il dispositivo Zigbee verrà interrogato di nuovo. Potrebbe non rispondere per breve tempo. I dispositivi a batteria devono essere svegli.",
       "zigbee_reconfigure.device.body": "{label} verrà interrogato di nuovo. Potrebbe non rispondere per breve tempo. I dispositivi a batteria devono essere svegli.",
       "zigbee_reconfigure.device.title": "Riconfigura (nuova interrogazione) il dispositivo Zigbee {label}",
+      "zigbee_reconfigure.device.z2m.body": "I binding e le segnalazioni di {label} verranno applicati di nuovo. Potrebbe non rispondere per breve tempo. I dispositivi a batteria devono essere svegli.",
+      "zigbee_reconfigure.device.z2m.title": "Riconfigura il dispositivo Zigbee {label}",
       "zigbee_reconfigure.title": "Riconfigura un dispositivo Zigbee",
       "zigbee_remove.body": "Il dispositivo Zigbee verrà rimosso dalla rete. La modifica non può essere annullata da questa approvazione.",
       "zigbee_remove.device.body": "{label} verrà rimosso dalla rete Zigbee. La modifica non può essere annullata da questa approvazione.",
@@ -1927,6 +1930,7 @@
       "providerCerebras": "Cerebras",
       "providerCloudflare": "Cloudflare Workers AI",
       "providerAzure": "Microsoft Azure",
+      "providerBedrock": "Amazon Bedrock",
       "providerDeepSeek": "DeepSeek",
       "providerFireworks": "Fireworks",
       "providerGemini": "Gemini",
@@ -2659,6 +2663,7 @@
       "zigbee_property.device": "Modifica la proprietà Zigbee2MQTT {property} per {label}",
       "zigbee_reconfigure": "Riconfigura un dispositivo Zigbee",
       "zigbee_reconfigure.device": "Riconfigura (nuova interrogazione) il dispositivo Zigbee {label}",
+      "zigbee_reconfigure.device.z2m": "Riconfigura il dispositivo Zigbee {label}",
       "zigbee_remove": "Rimuovi un dispositivo Zigbee",
       "zigbee_remove.device": "Rimuovi il dispositivo Zigbee {label} dalla rete",
       "zigbee_reporting": "Configura la segnalazione degli attributi Zigbee",
@@ -3142,8 +3147,8 @@
         "legacy": "Questa voce non contiene un riepilogo registrato di input e output.",
         "assistMatched": "Assist ha riconosciuto un possibile comando. L’esecuzione viene registrata separatamente.",
         "input": "Testo verificato",
-        "contextHelp": "Questo è il testo dell’utente nella richiesta decisionale strutturata. Le quantità di contesto sono nei dati grezzi; le istruzioni del provider sono escluse.",
-        "requestCompleted": "Richiesta al modello completata"
+        "requestCompleted": "Richiesta al modello completata",
+        "sent": "Testo inviato"
       },
       "attachmentPrompt": "Messaggio con immagine o file",
       "clearShort": "Cancella cronologia",
@@ -3644,7 +3649,8 @@
       "healthRemoveAddress": "Mette in coda un'approvazione che rimuove questo indirizzo dalla tua configurazione YAML.",
       "healthSetCountry": "Metti in coda un’approvazione che imposta il paese di Home Assistant in base al suo fuso orario.",
       "healthSetCurrency": "Metti in coda un’approvazione che imposta la valuta di Home Assistant in base al suo paese.",
-      "healthUseUsCustomary": "Metti in coda un’approvazione che passa il sistema di unità di Home Assistant alle unità consuetudinarie statunitensi."
+      "healthUseUsCustomary": "Metti in coda un’approvazione che passa il sistema di unità di Home Assistant alle unità consuetudinarie statunitensi.",
+      "textSent": "Apri il tuo messaggio così come Phoenix lo ha inviato al provider di IA."
     },
     "guide": {
       "title": "Guida",

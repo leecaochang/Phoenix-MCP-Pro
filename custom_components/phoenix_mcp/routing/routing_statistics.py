@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from homeassistant.util.dt import utcnow
 
-from ..const import TURN_DELIVERED_EVENT
+from ..const import TIME_CONTEXT_LEAD, TURN_DELIVERED_EVENT
 from .routing_tables import ROUTING_STATISTICS_OUTCOMES, ROUTING_STATISTICS_SURFACES
 from ..conversation_log import routing_span, record_current
 from ..time_text import parse_datetime
@@ -184,6 +184,34 @@ def decision_usage(scope: str, body: Any) -> None:
     end_decision(begin_decision(scope), body)
 
 
+_TEXT_BLOCKS = frozenset({"text", "input_text"})
+_FILE_BLOCKS = frozenset({"image", "image_url", "input_image"})
+
+
+def _user_text(last: Any) -> str | None:
+    """The words the user sent in a request's last message; None for a tool-result round.
+
+    Images and files are left out, and a message holding anything but text and images is not the user's.
+    The time note Phoenix adds to the message is left out too: it is Phoenix's, not the user's.
+    """
+    if not isinstance(last, dict) or last.get("role") != "user":
+        return None
+    content = last.get("content")
+    if isinstance(content, list):
+        blocks = [block for block in content if isinstance(block, dict)]
+        if len(blocks) != len(content) or any(block.get("type") not in _TEXT_BLOCKS | _FILE_BLOCKS for block in blocks):
+            return None
+        content = "\n\n".join(block["text"] for block in blocks
+                              if block.get("type") in _TEXT_BLOCKS and isinstance(block.get("text"), str))
+    if not isinstance(content, str):
+        return None
+    # The note is the message's last part, whether it was joined on as text or added as its own block.
+    content = content.split(TIME_CONTEXT_LEAD, 1)[0]
+    if content.startswith(TIME_CONTEXT_LEAD.lstrip("\n")):
+        content = ""
+    return content or None
+
+
 async def provider_events(events, *, config=None, messages=None):
     """Replace cumulative usage within each actual request, then add requests once."""
     turn = _current.get()
@@ -192,14 +220,16 @@ async def provider_events(events, *, config=None, messages=None):
         turn.provider_used = True
         turn.route = "provider"
         turn.provider_usage["requests"] += 1
-    # Inspect only message shape. Never copy provider envelopes or private reasoning.
+    # Record the message shape and the user's own words. Never copy provider envelopes,
+    # instructions, tool definitions or private reasoning.
     last = messages[-1] if messages else {}
     content = last.get("content")
     tool_results = last.get("role") == "tool" or (last.get("role") == "user" and isinstance(content, list)
         and any(isinstance(block, dict) and block.get("type") == "tool_result" for block in content))
+    text = _user_text(last)
     with routing_span("provider", provider=getattr(config, "kind", None), model=getattr(config, "model", None),
                       purpose="tool_results" if tool_results else "conversation", message_count=len(messages or []),
-                      text_characters=0, tool_call_count=0) as receipt:
+                      text_characters=0, tool_call_count=0, **({"input": {"text": text}} if text else {})) as receipt:
         try:
             async for event in events:
                 if event.get("type") == "usage_update":

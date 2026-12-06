@@ -1567,11 +1567,18 @@ async def _build_diff_reconfigure_zigbee_device(
         return {"kind": "system_action", **_summary("zigbee_reconfigure"), "preview": {}}
     device, ieee = resolved.device, resolved.ieee
     preview = _radio_device_diff_preview(device, ieee)
-    preview["note"] = "Re-interviews the device; it may be briefly unresponsive. Battery devices must be awake."
+    # ZHA re-interviews, reading the endpoints again; Zigbee2MQTT's device/configure only applies
+    # the converter's bindings and reporting again.
+    z2m = resolved.backend == radio_backend.BACKEND_Z2M
+    preview["note"] = (
+        "Applies the device's bindings and reporting again; it may be briefly unresponsive. Battery devices must be awake."
+        if z2m else
+        "Re-interviews the device; it may be briefly unresponsive. Battery devices must be awake."
+    )
     label = preview["device"]
     return {
         "kind": "system_action",
-        **_summary("zigbee_reconfigure.device", label=label),
+        **_summary("zigbee_reconfigure.device.z2m" if z2m else "zigbee_reconfigure.device", label=label),
         "target": {"type": "device", "id": device.id, "label": label},
         "preview": preview,
     }
@@ -3460,6 +3467,7 @@ async def _apply_zigbee_reporting(
     except TimeoutError:
         return _z2m_unanswered(change.device.id, "reporting")
     label = change.device.name_by_user or change.device.name or change.device.id
+    turned_off = change.desired["maximum_report_interval"] == radio_backend.Z2M_REPORTING_OFF_INTERVAL
     snapshot_base = {
         "snapshot_type": "zigbee_reporting",
         "restorable": False,
@@ -3494,7 +3502,7 @@ async def _apply_zigbee_reporting(
         },
         after={
             **snapshot_base,
-            "reporting": change.desired,
+            "reporting": None if turned_off else change.desired,
             "content_hash": after_hash,
         },
         alias=label,
@@ -3514,7 +3522,10 @@ async def _apply_zigbee_reporting(
                     "reporting": change.desired,
                     "content_hash": after_hash,
                     "confirmation": "retained_reporting_state",
-                    "message": "Reporting configuration changed and confirmed.",
+                    "message": (
+                        "Reporting turned off and confirmed." if turned_off
+                        else "Reporting configuration changed and confirmed."
+                    ),
                 }
             )
         ),

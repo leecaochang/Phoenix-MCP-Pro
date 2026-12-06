@@ -872,6 +872,7 @@
         "provider_retry_exhausted": "El proveedor no respondió tras reintentar durante unos {seconds} s. {detail}",
         "provider_silent": "El proveedor no envió nada durante {seconds} s, así que se detuvo la solicitud.",
         "provider_transient": "El proveedor no está disponible temporalmente.",
+        "plan_limit": "Se alcanzó el límite de uso del plan del proveedor. Se restablece cuando termina la ventana de uso del plan, o puedes añadir crédito y activar el uso automático de crédito. No se reintentará.",
         "quota": "La cuenta del proveedor se ha quedado sin crédito o ha alcanzado su límite de gasto. No se volverá a intentar.",
         "rate_limit": "El proveedor no está disponible temporalmente.",
         "request_too_large": "Este mensaje es demasiado grande para enviarlo. Acórtalo, quita imágenes o empieza una conversación nueva con /clear.",
@@ -1081,6 +1082,7 @@
       "zigbee_property.device": "Cambiar la propiedad {property} de Zigbee2MQTT para {label}",
       "zigbee_reconfigure": "Reconfigurar un dispositivo Zigbee",
       "zigbee_reconfigure.device": "Reconfigurar (volver a entrevistar) el dispositivo Zigbee {label}",
+      "zigbee_reconfigure.device.z2m": "Reconfigurar el dispositivo Zigbee {label}",
       "zigbee_remove": "Eliminar un dispositivo Zigbee",
       "zigbee_remove.device": "Eliminar el dispositivo Zigbee {label} de la red",
       "zigbee_reporting": "Configurar el informe de atributos Zigbee",
@@ -2111,6 +2113,7 @@
       "providerCerebras": "Cerebras",
       "providerCloudflare": "Cloudflare Workers AI",
       "providerAzure": "Microsoft Azure",
+      "providerBedrock": "Amazon Bedrock",
       "providerDeepSeek": "DeepSeek",
       "providerFireworks": "Fireworks",
       "providerGemini": "Gemini",
@@ -2599,6 +2602,8 @@
       "zigbee_reconfigure.body": "Se volverá a entrevistar el dispositivo Zigbee. Es posible que no responda brevemente. Los dispositivos de batería deben estar despiertos.",
       "zigbee_reconfigure.device.body": "Se volverá a entrevistar {label}. Es posible que no responda brevemente. Los dispositivos de batería deben estar despiertos.",
       "zigbee_reconfigure.device.title": "Reconfigurar (volver a entrevistar) el dispositivo Zigbee {label}",
+      "zigbee_reconfigure.device.z2m.body": "Se volverán a aplicar los enlaces y los informes de {label}. Es posible que no responda brevemente. Los dispositivos de batería deben estar despiertos.",
+      "zigbee_reconfigure.device.z2m.title": "Reconfigurar el dispositivo Zigbee {label}",
       "zigbee_reconfigure.title": "Reconfigurar un dispositivo Zigbee",
       "zigbee_remove.body": "Se eliminará el dispositivo Zigbee de la red. El cambio no se puede deshacer desde esta aprobación.",
       "zigbee_remove.device.body": "Se eliminará {label} de la red Zigbee. El cambio no se puede deshacer desde esta aprobación.",
@@ -3142,8 +3147,8 @@
         "legacy": "Esta entrada no tiene un resumen de entrada y salida registrado.",
         "assistMatched": "Assist reconoció un posible comando. La ejecución se registra por separado.",
         "input": "Texto comprobado",
-        "contextHelp": "Este es el texto del usuario en la solicitud de decisión estructurada. Las cantidades de contexto aparecen en Datos sin procesar; se excluyen las instrucciones del proveedor.",
-        "requestCompleted": "Solicitud al modelo completada"
+        "requestCompleted": "Solicitud al modelo completada",
+        "sent": "Texto enviado"
       },
       "attachmentPrompt": "Mensaje con imagen o archivo",
       "clearShort": "Borrar historial",
@@ -3644,7 +3649,8 @@
       "healthRemoveAddress": "Pone en cola una aprobación que quita esta dirección de tu configuración YAML.",
       "healthSetCountry": "Pon en cola una aprobación que establece el país de Home Assistant a partir de su zona horaria.",
       "healthSetCurrency": "Pon en cola una aprobación que establece la moneda de Home Assistant según su país.",
-      "healthUseUsCustomary": "Pon en cola una aprobación que cambia el sistema de unidades de Home Assistant a unidades habituales de EE. UU."
+      "healthUseUsCustomary": "Pon en cola una aprobación que cambia el sistema de unidades de Home Assistant a unidades habituales de EE. UU.",
+      "textSent": "Despliega tu mensaje tal como Phoenix lo envió al proveedor de IA."
     },
     "guide": {
       "title": "Guía",

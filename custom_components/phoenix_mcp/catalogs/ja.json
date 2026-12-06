@@ -1431,6 +1431,7 @@
         "provider_retry_exhausted": "約 {seconds} 秒間再試行しましたが、プロバイダーから応答がありませんでした。{detail}",
         "provider_silent": "プロバイダーから {seconds} 秒間何も送信されなかったため、リクエストを停止しました。",
         "provider_transient": "プロバイダーは一時的に利用できません。",
+        "plan_limit": "プロバイダーのプランの使用上限に達しました。プランの使用期間が終了するとリセットされます。クレジットを追加して、クレジットの自動使用をオンにすることもできます。再試行しません。",
         "quota": "プロバイダーアカウントのクレジットが不足しているか、支出上限に達しています。再試行しません。",
         "rate_limit": "プロバイダーは一時的に利用できません。",
         "request_too_large": "このメッセージは大きすぎて送信できません。短くするか、画像を削除するか、/clear で新しい会話を始めてください。",
@@ -1636,6 +1637,7 @@
       "zigbee_permit.open": "Zigbee ネットワークを {duration} 秒間参加可能にする",
       "zigbee_reconfigure": "Zigbee デバイスを再設定",
       "zigbee_reconfigure.device": "Zigbee デバイス {label} を再設定（再インタビュー）",
+      "zigbee_reconfigure.device.z2m": "Zigbee デバイス {label} を再設定",
       "zigbee_remove": "Zigbee デバイスを削除",
       "zigbee_remove.device": "Zigbee デバイス {label} をネットワークから削除",
       "zigbee_options": "Zigbee2MQTT デバイスオプションを変更",
@@ -1887,6 +1889,7 @@
       "providerCerebras": "Cerebras",
       "providerCloudflare": "Cloudflare Workers AI",
       "providerAzure": "Microsoft Azure",
+      "providerBedrock": "Amazon Bedrock",
       "providerDeepSeek": "DeepSeek",
       "providerFireworks": "Fireworks",
       "providerGemini": "Gemini",
@@ -2697,6 +2700,8 @@
       "zigbee_reconfigure.body": "Zigbeeデバイスを再度インタビューします。一時的に応答しなくなる場合があります。バッテリーデバイスは起動している必要があります。",
       "zigbee_reconfigure.device.body": "{label}を再度インタビューします。一時的に応答しなくなる場合があります。バッテリーデバイスは起動している必要があります。",
       "zigbee_reconfigure.device.title": "Zigbee デバイス {label} を再設定（再インタビュー）",
+      "zigbee_reconfigure.device.z2m.body": "{label}のバインディングとレポートを再適用します。一時的に応答しなくなる場合があります。バッテリーデバイスは起動している必要があります。",
+      "zigbee_reconfigure.device.z2m.title": "Zigbee デバイス {label} を再設定",
       "zigbee_reconfigure.title": "Zigbee デバイスを再設定",
       "zigbee_remove.body": "Zigbeeデバイスをネットワークから削除します。この承認から変更を元に戻すことはできません。",
       "zigbee_remove.device.body": "{label}をZigbeeネットワークから削除します。この承認から変更を元に戻すことはできません。",
@@ -3142,8 +3147,8 @@
         "legacy": "この項目には入力と出力の概要が記録されていません。",
         "assistMatched": "Assist はコマンド候補を認識しました。実行は別途記録されます。",
         "input": "確認したテキスト",
-        "contextHelp": "構造化された判断リクエスト内のユーザーテキストです。コンテキストの件数は生データに表示され、プロバイダーへの指示は含まれません。",
-        "requestCompleted": "モデルへのリクエスト完了"
+        "requestCompleted": "モデルへのリクエスト完了",
+        "sent": "送信したテキスト"
       },
       "attachmentPrompt": "画像またはファイルのメッセージ",
       "clearShort": "履歴を消去",
@@ -3644,7 +3649,8 @@
       "healthRemoveAddress": "このアドレスを YAML 設定から削除する承認をキューに入れます。",
       "healthSetCountry": "Home Assistant の国をタイムゾーンから設定する承認をキューに追加します。",
       "healthSetCurrency": "Home Assistant の通貨をその国に合わせて設定する承認をキューに追加します。",
-      "healthUseUsCustomary": "Home Assistant の単位系を米国慣用単位に切り替える承認をキューに追加します。"
+      "healthUseUsCustomary": "Home Assistant の単位系を米国慣用単位に切り替える承認をキューに追加します。",
+      "textSent": "Phoenix が AI プロバイダーに送信したとおりのメッセージを展開します。"
     },
     "guide": {
       "title": "ガイド",

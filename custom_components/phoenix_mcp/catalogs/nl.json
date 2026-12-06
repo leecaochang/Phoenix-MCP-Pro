@@ -761,6 +761,7 @@
       "zigbee_property.device": "Zigbee2MQTT-eigenschap {property} voor {label} wijzigen",
       "zigbee_reconfigure": "Een Zigbee-apparaat herconfigureren",
       "zigbee_reconfigure.device": "Zigbee-apparaat {label} herconfigureren (opnieuw interviewen)",
+      "zigbee_reconfigure.device.z2m": "Zigbee-apparaat {label} herconfigureren",
       "zigbee_remove": "Een Zigbee-apparaat verwijderen",
       "zigbee_remove.device": "Zigbee-apparaat {label} uit het netwerk verwijderen",
       "zigbee_reporting": "Zigbee-attribuutrapportage configureren",
@@ -1107,6 +1108,7 @@
         "provider_retry_exhausted": "De provider antwoordde niet na ongeveer {seconds} s opnieuw proberen. {detail}",
         "provider_silent": "De provider stuurde {seconds} s lang niets, dus het verzoek is gestopt.",
         "provider_transient": "De provider is tijdelijk niet beschikbaar.",
+        "plan_limit": "De gebruikslimiet van het abonnement bij de provider is bereikt. Die wordt hersteld wanneer het gebruiksvenster van het abonnement eindigt, of je kunt tegoed toevoegen en automatisch tegoedgebruik inschakelen. Er wordt niet opnieuw geprobeerd.",
         "quota": "Het provideraccount heeft geen tegoed meer of heeft de bestedingslimiet bereikt. Er volgt geen nieuwe poging.",
         "rate_limit": "De provider is tijdelijk niet beschikbaar.",
         "request_too_large": "Dit bericht is te groot om te verzenden. Maak het korter, verwijder afbeeldingen of begin een nieuw gesprek met /clear.",
@@ -2304,6 +2306,7 @@
       "providerCerebras": "Cerebras",
       "providerCloudflare": "Cloudflare Workers AI",
       "providerAzure": "Microsoft Azure",
+      "providerBedrock": "Amazon Bedrock",
       "providerDeepSeek": "DeepSeek",
       "providerFireworks": "Fireworks",
       "providerGemini": "Gemini",
@@ -2792,6 +2795,8 @@
       "zigbee_reconfigure.body": "Hiermee wordt het Zigbee-apparaat opnieuw geïnterviewd. Het kan kort niet reageren. Apparaten op batterijen moeten wakker zijn.",
       "zigbee_reconfigure.device.body": "Hiermee wordt {label} opnieuw geïnterviewd. Het kan kort niet reageren. Apparaten op batterijen moeten wakker zijn.",
       "zigbee_reconfigure.device.title": "Zigbee-apparaat {label} herconfigureren (opnieuw interviewen)",
+      "zigbee_reconfigure.device.z2m.body": "Hiermee worden de bindingen en rapportage van {label} opnieuw toegepast. Het kan kort niet reageren. Apparaten op batterijen moeten wakker zijn.",
+      "zigbee_reconfigure.device.z2m.title": "Zigbee-apparaat {label} herconfigureren",
       "zigbee_reconfigure.title": "Een Zigbee-apparaat herconfigureren",
       "zigbee_remove.body": "Hiermee wordt het Zigbee-apparaat uit het netwerk verwijderd. De wijziging kan niet vanuit deze goedkeuring ongedaan worden gemaakt.",
       "zigbee_remove.device.body": "Hiermee wordt {label} uit het Zigbee-netwerk verwijderd. De wijziging kan niet vanuit deze goedkeuring ongedaan worden gemaakt.",
@@ -3229,8 +3234,8 @@
         "legacy": "Dit item heeft geen vastgelegde samenvatting van invoer en uitvoer.",
         "assistMatched": "Assist herkende een mogelijke opdracht. Uitvoering wordt apart vastgelegd.",
         "input": "Gecontroleerde tekst",
-        "contextHelp": "Dit is de gebruikerstekst in het gestructureerde beslisverzoek. Contextaantallen staan bij Ruwe gegevens; providerinstructies zijn uitgesloten.",
-        "requestCompleted": "Modelverzoek voltooid"
+        "requestCompleted": "Modelverzoek voltooid",
+        "sent": "Verzonden tekst"
       },
       "attachmentPrompt": "Bericht met afbeelding of bestand",
       "clearShort": "Geschiedenis wissen",
@@ -3731,7 +3736,8 @@
       "healthRemoveAddress": "Zet een goedkeuring in de wachtrij die dit adres uit je YAML-configuratie verwijdert.",
       "healthSetCountry": "Zet een goedkeuring in de wachtrij die het land van Home Assistant instelt op basis van zijn tijdzone.",
       "healthSetCurrency": "Zet een goedkeuring in de wachtrij die de valuta van Home Assistant instelt passend bij zijn land.",
-      "healthUseUsCustomary": "Zet een goedkeuring in de wachtrij die het eenhedenstelsel van Home Assistant omzet naar Amerikaanse eenheden."
+      "healthUseUsCustomary": "Zet een goedkeuring in de wachtrij die het eenhedenstelsel van Home Assistant omzet naar Amerikaanse eenheden.",
+      "textSent": "Vouw je bericht uit zoals Phoenix het naar de AI-provider stuurde."
     },
     "guide": {
       "title": "Gids",

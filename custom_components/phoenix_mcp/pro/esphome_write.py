@@ -36,6 +36,7 @@ from ..tool_common import (
 )
 from ..tool_contracts import handler_arguments
 from ..tools import esphome as esphome_tools
+from ..tools.esphome import _ESPHOME_BUILDER_ABSENT, _ESPHOME_NOT_FOUND, _ESPHOME_PATH_REFUSED
 from ..yaml_includes import YamlParseError
 from .esphome_splice import EsphomeWriteRefused, esphome_shown_file, esphome_splice_text
 from .tool_defs import CAP_ESPHOME_WRITE, DELETE_ESPHOME_YAML, SET_ESPHOME_YAML
@@ -44,7 +45,7 @@ _LOGGER = logging.getLogger(__name__)
 
 RESOURCE_TYPE = "esphome_yaml"
 _ESPHOME_NO_BUILDER = (
-    f"{esphome_tools._ESPHOME_BUILDER_ABSENT} Device files are changed only through it, so nothing was written."
+    f"{_ESPHOME_BUILDER_ABSENT} Device files are changed only through it, so nothing was written."
 )
 _ESPHOME_STALE = (
     "The file changed since you last read it (expected_hash no longer matches). Re-read it with "
@@ -106,7 +107,7 @@ def esphome_read_device_file(
     try:
         before = _read_text_capped(path)
     except FileNotFoundError:
-        return esphome_tools._ESPHOME_NOT_FOUND
+        return _ESPHOME_NOT_FOUND
     except (OSError, ValueError):
         return "The file cannot be read completely (too large, not UTF-8 text, or unreadable)."
     secret_values, secret_keys = esphome_tools._read_esphome_secrets(hass)
@@ -220,7 +221,7 @@ async def _esphome_prepare(
     prepared = await hass.async_add_executor_job(
         esphome_read_device_file, hass, path, rel, content, view, restoring)
     if isinstance(prepared, str):
-        outcome = "not_found" if prepared == esphome_tools._ESPHOME_NOT_FOUND else "invalid_request"
+        outcome = "not_found" if prepared == _ESPHOME_NOT_FOUND else "invalid_request"
         return (_tool_refused_before_write(prepared), outcome, f"esphome:{rel}"), path, rel, None
     return None, path, rel, prepared
 
@@ -302,7 +303,7 @@ async def _execute_set_esphome_yaml(
             return _esphome_refused("The file changed while this write was prepared; nothing was written. Re-read "
                                     "it with get_esphome_yaml and reapply your change.", rel)
         if err.error_code == "not_found":
-            return _tool_refused_before_write(esphome_tools._ESPHOME_NOT_FOUND), "not_found", f"esphome:{rel}"
+            return _tool_refused_before_write(_ESPHOME_NOT_FOUND), "not_found", f"esphome:{rel}"
         if err.error_code in _ESPHOME_REFUSED_CODES:
             return _esphome_refused(f"The ESPHome Device Builder refused the file ({err.error_code}); nothing was written.", rel)
         return await _esphome_write_uncertain(hass, path, rel, final, err.error_code)
@@ -433,7 +434,7 @@ async def _execute_delete_esphome_yaml(
             hass, url, "devices/archive", {"configuration": rel}, timeout_seconds=ESPHOME_BUILDER_REQUEST_TIMEOUT_SECONDS)
     except BuilderCommandError as err:
         if err.error_code == "not_found":
-            return _tool_refused_before_write(esphome_tools._ESPHOME_NOT_FOUND), "not_found", f"esphome:{rel}"
+            return _tool_refused_before_write(_ESPHOME_NOT_FOUND), "not_found", f"esphome:{rel}"
         if err.error_code in _ESPHOME_REFUSED_CODES:
             return _esphome_refused(f"The ESPHome Device Builder refused to archive the file ({err.error_code}); "
                                     "nothing was archived.", rel)
@@ -481,7 +482,7 @@ async def restore_esphome_version(
         return _tool_error("This version was too large to keep, so it cannot be restored."), "invalid_request", "async_restore_version"
     located = await hass.async_add_executor_job(esphome_tools._locate_esphome_file, hass, resource_id)
     if located is None or located[1] != resource_id:
-        return _tool_error(esphome_tools._ESPHOME_PATH_REFUSED), "invalid_request", "async_restore_version"
+        return _tool_error(_ESPHOME_PATH_REFUSED), "invalid_request", "async_restore_version"
     if not located[2]:
         return _tool_error(
             "The device file is not in the ESPHome folder. If it was archived, bring it back with Unarchive in the "

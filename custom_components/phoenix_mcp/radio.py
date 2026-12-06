@@ -84,6 +84,8 @@ _Z2M_RADIO_MAX_BINDINGS = 128
 _Z2M_RADIO_MAX_REPORTINGS = 128
 _Z2M_RADIO_MAX_NAME = 128
 _Z2M_RADIO_MAX_REQUEST_CLUSTERS = 16
+# A maximum report interval of 0xFFFF turns an attribute's reporting off (ZCL Configure Reporting).
+Z2M_REPORTING_OFF_INTERVAL = 0xFFFF
 _ZIGBEE_GROUP_MAX_GROUPS = 256
 _ZIGBEE_GROUP_MAX_MEMBERS = 256
 _ZIGBEE_GROUP_MAX_SCENES = 256
@@ -370,6 +372,13 @@ def _scalar(value: Any) -> Any:
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     return str(value)
+
+
+def _count(value: Any) -> Any:
+    """A whole number ZHA may send as text (its neighbor LQI and depth); anything else as _scalar."""
+    if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 6:
+        return int(value)
+    return _scalar(value)
 
 
 def project_z2m_network(info: Any) -> dict[str, Any]:
@@ -1559,19 +1568,20 @@ def validate_z2m_reporting(
     """Validate one reporting configuration against retained endpoint metadata."""
     endpoint_id = _z2m_endpoint_id(endpoint, "endpoint")
     cluster_name = _z2m_short_name(cluster, "cluster")
-    if isinstance(attribute, bool) or not isinstance(attribute, (str, int)):
-        raise Z2MRadioConfigurationError("attribute must be a name or numeric Zigbee attribute id.")
-    if isinstance(attribute, str):
-        attribute = _z2m_short_name(attribute, "attribute")
-    elif not 0 <= attribute <= 65535:
-        raise Z2MRadioConfigurationError("attribute must be between 0 and 65535.")
+    # Zigbee2MQTT lists a configured attribute by its name whichever form the request used, and
+    # refuses an id it has no name for, so only a name can be confirmed.
+    if not isinstance(attribute, str):
+        raise Z2MRadioConfigurationError(
+            "attribute must be the Zigbee attribute's name, such as currentLevel; numeric IDs are not accepted."
+        )
+    attribute = _z2m_short_name(attribute, "attribute")
     for name, value in (
         ("minimum_report_interval", minimum_report_interval),
         ("maximum_report_interval", maximum_report_interval),
     ):
         if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 65535:
             raise Z2MRadioConfigurationError(f"{name} must be an integer from 0 to 65535.")
-    if minimum_report_interval > maximum_report_interval and maximum_report_interval != 65535:
+    if minimum_report_interval > maximum_report_interval and maximum_report_interval != Z2M_REPORTING_OFF_INTERVAL:
         raise Z2MRadioConfigurationError(
             "minimum_report_interval cannot exceed maximum_report_interval."
         )
@@ -1700,8 +1710,8 @@ def project_zha_device(
         if not isinstance(item, dict):
             continue
         neighbor: dict[str, Any] = {
-            "lqi": _scalar(item.get("lqi")),
-            "depth": _scalar(item.get("depth")),
+            "lqi": _count(item.get("lqi")),
+            "depth": _count(item.get("depth")),
             "relationship": _scalar(item.get("relationship")),
             "device_type": _scalar(item.get("device_type")),
         }
@@ -2854,12 +2864,19 @@ async def async_configure_z2m_reporting(
 
     endpoint_id = desired["endpoint"]
     reporting = {key: value for key, value in desired.items() if key != "endpoint"}
+    # The largest maximum interval turns reporting off, and Zigbee2MQTT then keeps no record.
+    turned_off = desired["maximum_report_interval"] == Z2M_REPORTING_OFF_INTERVAL
 
     def _confirmed(configuration: dict[str, Any]) -> bool:
         try:
             endpoint = _z2m_configuration_endpoint(configuration, endpoint_id)
         except Z2MRadioConfigurationError:
             return False
+        if turned_off:
+            return not any(
+                item["cluster"] == reporting["cluster"] and item["attribute"] == reporting["attribute"]
+                for item in endpoint["configured_reportings"]
+            )
         return any(item == reporting for item in endpoint["configured_reportings"])
 
     try:

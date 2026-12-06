@@ -274,7 +274,8 @@ class ClaudeProvider:
         }
         _apply_claude_options(body, options, self.kind,
                               thinking_off=self.cfg.thinking_off, effort_supported=self.cfg.effort)
-        if options.get("tool_choice") == "none" and tools:
+        # MiniMax documents only tool_choice "auto", so the closing round never asks it for "none".
+        if self.kind == "claude" and options.get("tool_choice") == "none" and tools:
             body["tool_choice"] = {"type": "none"}
         if (self.cfg.base_url, self.cfg.model) in _CLAUDE_NO_ADAPTIVE:
             _use_enabled_thinking(body)
@@ -340,13 +341,13 @@ class ClaudeProvider:
         async for line in _sse_lines(resp):
             if not line.startswith("data:"):
                 if line.lstrip().startswith(("{", "[")):
-                    _provider_object(line)
+                    _provider_object(line, self.kind)
                     raise _ProviderResponseError()
                 continue
             payload = line[5:].strip()
             if not payload:
                 continue
-            ev = _provider_object(payload)
+            ev = _provider_object(payload, self.kind)
             etype = ev.get("type")
             if etype == "content_block_start":
                 idx = ev.get("index", 0)

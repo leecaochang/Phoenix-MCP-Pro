@@ -541,6 +541,7 @@
         "provider_retry_exhausted": "Udbyderen svarede ikke efter gentagne forsøg i ca. {seconds} s. {detail}",
         "provider_silent": "Udbyderen sendte intet i {seconds} s, så anmodningen blev stoppet.",
         "provider_transient": "Udbyderen er midlertidigt utilgængelig.",
+        "plan_limit": "Udbyderens brugsgrænse for abonnementet er nået. Den nulstilles, når abonnementets brugsvindue slutter, eller du kan tilføje kredit og slå automatisk kreditbrug til. Der prøves ikke igen.",
         "quota": "Udbyderkontoen er løbet tør for kredit eller har nået sin forbrugsgrænse. Den bliver ikke forsøgt igen.",
         "rate_limit": "Udbyderen er midlertidigt utilgængelig.",
         "request_too_large": "Denne besked er for stor til at blive sendt. Gør den kortere, fjern billeder, eller start en ny samtale med /clear.",
@@ -928,6 +929,8 @@
       "zigbee_reconfigure.body": "Dette interviewer Zigbee-enheden igen. Den kan være kortvarigt ikke lydhør. Batterienheder skal være vågne.",
       "zigbee_reconfigure.device.body": "Dette interviewer {label} igen. Den kan være kortvarigt ikke lydhør. Batterienheder skal være vågne.",
       "zigbee_reconfigure.device.title": "Genkonfigurér (interview igen) Zigbee-enheden {label}",
+      "zigbee_reconfigure.device.z2m.body": "Dette anvender bindinger og rapportering for {label} igen. Den kan være kortvarigt ikke lydhør. Batterienheder skal være vågne.",
+      "zigbee_reconfigure.device.z2m.title": "Genkonfigurér Zigbee-enheden {label}",
       "zigbee_reconfigure.title": "Genkonfigurér en Zigbee-enhed",
       "zigbee_remove.body": "Dette fjerner Zigbee-enheden fra netværket. Ændringen kan ikke fortrydes fra denne godkendelse.",
       "zigbee_remove.device.body": "Dette fjerner {label} fra Zigbee-netværket. Ændringen kan ikke fortrydes fra denne godkendelse.",
@@ -1773,7 +1776,6 @@
         "busy": "Beslutningsvurderingen var optaget; der blev ikke startet en ny beslutningsanmodning.",
         "classify": "Formål: klassificér den ønskede handling.",
         "context": "Formål: kontrollér den foreslåede handling op imod samtalens historik.",
-        "contextHelp": "Dette er brugerteksten i den strukturerede beslutningsanmodning. Konteksttal vises i Rådata; udbyderinstruktioner er ikke medtaget.",
         "contextUnavailable": "Samtalen kunne ikke deles sikkert til beslutningsvurdering.",
         "contextUnverified": "Denne kontekst er ikke kvalificeret til direkte beslutningsbaseret udførelse.",
         "conversation": "Sendte samtalen til modellen for at fastslå næste trin.",
@@ -1788,7 +1790,8 @@
         "target": "Formål: vælg en enhed blandt de tilgængelige kandidater.",
         "targetDeclined": "Beslutningsudbyderen valgte ikke et entydigt mål.",
         "tool": "Formål: gennemgå det næste foreslåede værktøj.",
-        "toolResults": "Sendte værktøjsresultater og samtalekontekst til modellen til næste trin."
+        "toolResults": "Sendte værktøjsresultater og samtalekontekst til modellen til næste trin.",
+        "sent": "Tekst sendt"
       },
       "routingOnly": "Kun routingkontrol; udførelsen registreres separat.",
       "search": "Søg i registreret tekst",
@@ -1965,6 +1968,7 @@
       "zigbee_property.device": "Ændr Zigbee2MQTT-egenskaben {property} for {label}",
       "zigbee_reconfigure": "Genkonfigurér en Zigbee-enhed",
       "zigbee_reconfigure.device": "Genkonfigurér (interview igen) Zigbee-enheden {label}",
+      "zigbee_reconfigure.device.z2m": "Genkonfigurér Zigbee-enheden {label}",
       "zigbee_remove": "Fjern en Zigbee-enhed",
       "zigbee_remove.device": "Fjern Zigbee-enheden {label} fra netværket",
       "zigbee_reporting": "Konfigurér Zigbee-attributrapportering",
@@ -2778,6 +2782,7 @@
       "providerCerebras": "Cerebras",
       "providerCloudflare": "Cloudflare Workers AI",
       "providerAzure": "Microsoft Azure",
+      "providerBedrock": "Amazon Bedrock",
       "providerChecksHelp": "Tjek udbydere for nye og udgåede modeller efter en tidsplan. Slået til som standard.",
       "providerChecksHoursHelp": "Angiv, hvor ofte Phoenix tjekker hver udbyder for modelændringer.",
       "providerChecksHoursLabel": "Kontrollér hver (timer)",
@@ -3650,7 +3655,8 @@
       "healthRemoveAddress": "Sæt en godkendelse i kø, der fjerner denne adresse fra din YAML-konfiguration.",
       "healthSetCountry": "Sæt en godkendelse i kø, der angiver Home Assistants land ud fra tidszonen.",
       "healthSetCurrency": "Sæt en godkendelse i kø, der angiver Home Assistants valuta, så den passer til landet.",
-      "healthUseUsCustomary": "Sæt en godkendelse i kø, der skifter Home Assistants enhedssystem til amerikanske enheder."
+      "healthUseUsCustomary": "Sæt en godkendelse i kø, der skifter Home Assistants enhedssystem til amerikanske enheder.",
+      "textSent": "Fold din besked ud, som Phoenix sendte den til AI-udbyderen."
     },
     "guide": {
       "title": "Guide",

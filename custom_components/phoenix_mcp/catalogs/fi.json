@@ -541,6 +541,7 @@
         "provider_retry_exhausted": "Palveluntarjoaja ei vastannut, vaikka uudelleenyrityksiä tehtiin noin {seconds} s ajan. {detail}",
         "provider_silent": "Palveluntarjoaja ei lähettänyt mitään {seconds} s aikana, joten pyyntö pysäytettiin.",
         "provider_transient": "Palveluntarjoaja ei ole tilapäisesti käytettävissä.",
+        "plan_limit": "Palveluntarjoajan tilauksen käyttöraja on saavutettu. Se nollautuu, kun tilauksen käyttöjakso päättyy, tai voit lisätä luottoa ja ottaa automaattisen luoton käytön käyttöön. Pyyntöä ei yritetä uudelleen.",
         "quota": "Palveluntarjoajan tililtä on loppunut saldo tai sen kulutusraja on täynnä. Sitä ei yritetä uudelleen.",
         "rate_limit": "Palveluntarjoaja ei ole tilapäisesti käytettävissä.",
         "request_too_large": "Tämä viesti on liian suuri lähetettäväksi. Lyhennä sitä, poista kuvia tai aloita uusi keskustelu komennolla /clear.",
@@ -928,6 +929,8 @@
       "zigbee_reconfigure.body": "Tämä haastattelee Zigbee-laitteen uudelleen. Laite voi olla hetken ajan reagoimatta. Akkukäyttöisten laitteiden on oltava hereillä.",
       "zigbee_reconfigure.device.body": "Tämä haastattelee kohteen {label} uudelleen. Laite voi olla hetken ajan reagoimatta. Akkukäyttöisten laitteiden on oltava hereillä.",
       "zigbee_reconfigure.device.title": "Määritä Zigbee-laite {label} uudelleen (haastattele uudelleen)",
+      "zigbee_reconfigure.device.z2m.body": "Tämä ottaa kohteen {label} sidonnat ja raportoinnin uudelleen käyttöön. Laite voi olla hetken ajan reagoimatta. Akkukäyttöisten laitteiden on oltava hereillä.",
+      "zigbee_reconfigure.device.z2m.title": "Määritä Zigbee-laite {label} uudelleen",
       "zigbee_reconfigure.title": "Määritä Zigbee-laite uudelleen",
       "zigbee_remove.body": "Tämä poistaa Zigbee-laitteen verkosta. Muutosta ei voi perua tästä hyväksynnästä.",
       "zigbee_remove.device.body": "Tämä poistaa kohteen {label} Zigbee-verkosta. Muutosta ei voi perua tästä hyväksynnästä.",
@@ -1773,7 +1776,6 @@
         "busy": "Päätöstarkistus ei ollut vapaana; uutta päätöspyyntöä ei aloitettu.",
         "classify": "Tarkoitus: luokitella pyydetty toiminto.",
         "context": "Tarkoitus: tarkistaa ehdotettu toiminto keskusteluhistoriaa vasten.",
-        "contextHelp": "Tämä on käyttäjän teksti jäsennellyssä päätöspyynnössä. Kontekstin lukumäärät näkyvät Raakadatassa; palveluntarjoajan ohjeet on jätetty pois.",
         "contextUnavailable": "Keskustelua ei voitu jakaa turvallisesti päätöstarkistusta varten.",
         "contextUnverified": "Tätä kontekstia ei ole kelpuutettu suoraan päätökseen perustuvaan suoritukseen.",
         "conversation": "Lähetti keskustelun mallille seuraavan vaiheen määrittämiseksi.",
@@ -1788,7 +1790,8 @@
         "target": "Tarkoitus: valita laite käytettävissä olevista ehdokkaista.",
         "targetDeclined": "Päätöstarjoaja ei valinnut yksiselitteistä kohdetta.",
         "tool": "Tarkoitus: tarkistaa seuraava ehdotettu työkalu.",
-        "toolResults": "Lähetti työkalun tulokset ja keskustelukontekstin mallille seuraavaa vaihetta varten."
+        "toolResults": "Lähetti työkalun tulokset ja keskustelukontekstin mallille seuraavaa vaihetta varten.",
+        "sent": "Teksti lähetetty"
       },
       "routingOnly": "Vain reititystarkistus; suoritus tallennetaan erikseen.",
       "search": "Hae tallennettua tekstiä",
@@ -1965,6 +1968,7 @@
       "zigbee_property.device": "Muuta Zigbee2MQTT-ominaisuutta {property} kohteelle {label}",
       "zigbee_reconfigure": "Määritä Zigbee-laite uudelleen",
       "zigbee_reconfigure.device": "Määritä Zigbee-laite {label} uudelleen (haastattele uudelleen)",
+      "zigbee_reconfigure.device.z2m": "Määritä Zigbee-laite {label} uudelleen",
       "zigbee_remove": "Poista Zigbee-laite",
       "zigbee_remove.device": "Poista Zigbee-laite {label} verkosta",
       "zigbee_reporting": "Määritä Zigbee-attribuutin raportointi",
@@ -2778,6 +2782,7 @@
       "providerCerebras": "Cerebras",
       "providerCloudflare": "Cloudflare Workers AI",
       "providerAzure": "Microsoft Azure",
+      "providerBedrock": "Amazon Bedrock",
       "providerChecksHelp": "Tarkista palveluntarjoajilta uudet ja poistuneet mallit säännöllisesti. Oletuksena käytössä.",
       "providerChecksHoursHelp": "Aseta, kuinka usein Phoenix tarkistaa kunkin palveluntarjoajan mallimuutokset.",
       "providerChecksHoursLabel": "Tarkista joka (tuntia)",
@@ -3650,7 +3655,8 @@
       "healthRemoveAddress": "Lisää jonoon hyväksyntä, joka poistaa tämän osoitteen YAML-kokoonpanostasi.",
       "healthSetCountry": "Lisää jonoon hyväksyntä, joka asettaa Home Assistantin maan sen aikavyöhykkeen mukaan.",
       "healthSetCurrency": "Lisää jonoon hyväksyntä, joka asettaa Home Assistantin valuutan sen maan mukaiseksi.",
-      "healthUseUsCustomary": "Lisää jonoon hyväksyntä, joka vaihtaa Home Assistantin yksikköjärjestelmäksi yhdysvaltalaiset yksiköt."
+      "healthUseUsCustomary": "Lisää jonoon hyväksyntä, joka vaihtaa Home Assistantin yksikköjärjestelmäksi yhdysvaltalaiset yksiköt.",
+      "textSent": "Levitä viestisi sellaisena kuin Phoenix lähetti sen tekoälypalveluntarjoajalle."
     },
     "guide": {
       "title": "Opas",

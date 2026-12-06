@@ -32,6 +32,7 @@ from ..tool_common import (
 from ..tool_contracts import handler_arguments
 from .. import yaml_includes
 from ..tools import esphome as esphome_tools
+from ..tools.esphome import _ESPHOME_BUILDER_ABSENT, _ESPHOME_DIR
 from .esphome_write import esphome_write_denied
 from .tool_defs import CAP_ESPHOME_WRITE, SET_ESPHOME_SECRET
 
@@ -40,7 +41,7 @@ _LOGGER = logging.getLogger(__name__)
 # The shape the Device Builder accepts and can find again in secrets.yaml, limited to ASCII.
 _SECRET_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}\Z")
 _NO_BUILDER = (
-    f"{esphome_tools._ESPHOME_BUILDER_ABSENT} Secrets are stored only through it, so nothing was stored."
+    f"{_ESPHOME_BUILDER_ABSENT} Secrets are stored only through it, so nothing was stored."
 )
 _BAD_NAME = (
     "A secret name starts with a letter or underscore and holds only ASCII letters, digits and "
@@ -67,7 +68,7 @@ def _resource(name: str) -> str:
 
 def _defined_names(hass: HomeAssistant) -> set[str] | None:
     """Secret names secrets.yaml defines now, or None when it cannot be read. Blocking: executor only."""
-    path = os.path.join(hass.config.config_dir, esphome_tools._ESPHOME_DIR, yaml_includes.SECRETS_YAML)
+    path = os.path.join(hass.config.config_dir, _ESPHOME_DIR, yaml_includes.SECRETS_YAML)
     try:
         text = _read_text_capped(path)
     except FileNotFoundError:

@@ -30,6 +30,7 @@ from ..tool_common import (
 )
 from ..tool_contracts import handler_arguments
 from ..tools import esphome as esphome_tools
+from ..tools.esphome import _ESPHOME_BUILDER_UNREACHABLE, _ESPHOME_NOT_FOUND, _ESPHOME_PATH_REFUSED, _ESPHOME_SHA_RE
 from ..yaml_includes import YamlParseError
 from .esphome_draft import (
     esphome_after_in_scope, esphome_builder_refused, esphome_effect_uncertain,
@@ -93,7 +94,7 @@ async def esphome_restore_preview(
     """
     located = await hass.async_add_executor_job(esphome_tools._locate_esphome_file, hass, args.get("file"))
     if located is None:
-        return _tool_error(esphome_tools._ESPHOME_PATH_REFUSED), "invalid_request", _TOOL
+        return _tool_error(_ESPHOME_PATH_REFUSED), "invalid_request", _TOOL
     path, rel, exists = located
     resource = f"esphome:{rel}"
     # Out of scope and absent read the same, so the refusal says nothing about the file.
@@ -103,15 +104,15 @@ async def esphome_restore_preview(
             return refusal
     # A deleted file's content is not read yet, so core's rule for an unread file applies.
     elif not esphome_tools._esphome_file_in_scope(hass, access_key, rel, write=True):
-        return _tool_error(esphome_tools._ESPHOME_NOT_FOUND), "denied", resource
+        return _tool_error(_ESPHOME_NOT_FOUND), "denied", resource
     versions = await esphome_tools._esphome_versions(hass, url, rel)
     if versions is None:
-        return _tool_error(esphome_tools._ESPHOME_BUILDER_UNREACHABLE), "invalid_request", resource
+        return _tool_error(_ESPHOME_BUILDER_UNREACHABLE), "invalid_request", resource
     if not versions and not exists:
-        return _tool_error(esphome_tools._ESPHOME_NOT_FOUND), "not_found", resource
+        return _tool_error(_ESPHOME_NOT_FOUND), "not_found", resource
     wanted = args["sha"].lower()
     listed = sorted({commit["sha"] for commit in versions if isinstance(commit.get("sha"), str)
-                     and esphome_tools._ESPHOME_SHA_RE.fullmatch(commit["sha"]) and commit["sha"].startswith(wanted)})
+                     and _ESPHOME_SHA_RE.fullmatch(commit["sha"]) and commit["sha"].startswith(wanted)})
     if len(listed) != 1:
         return _tool_refused_before_write(
             "sha must name one version get_esphome_history lists for this file." if not listed else
@@ -136,7 +137,7 @@ async def esphome_restore_preview(
         return _esphome_refused("The file already holds that version; nothing to restore.", rel)
     # The version may name another device than the file does now: every owner it names needs scope too.
     if not await esphome_after_in_scope(hass, access_key, rel, current, target, declared):
-        return _tool_error(esphome_tools._ESPHOME_NOT_FOUND), "denied", resource
+        return _tool_error(_ESPHOME_NOT_FOUND), "denied", resource
     return EsphomeRestorePlan(path, rel, sha, current, target, masked_current, masked_target)
 
 
@@ -171,7 +172,7 @@ async def _tool_restore_esphome_version(
     args, error = handler_arguments(_TOOL, args)
     if error:
         return _tool_error(error), "invalid_request", _TOOL
-    if not isinstance(args.get("sha"), str) or not esphome_tools._ESPHOME_SHA_RE.fullmatch(args["sha"].lower()):
+    if not isinstance(args.get("sha"), str) or not _ESPHOME_SHA_RE.fullmatch(args["sha"].lower()):
         return _tool_error("sha must be a commit id from get_esphome_history."), "invalid_request", _TOOL
     url = esphome_tools._esphome_builder_url(hass)
     if url is None:
@@ -196,7 +197,7 @@ async def _execute_restore_esphome_version(
     """Recheck scope, the listed version and the reviewed texts, compare the file, restore, read back, keep it."""
     if esphome_write_denied(access_key):
         return _tool_error(_CAP_FORBIDDEN_MESSAGE), "denied", _TOOL
-    if not isinstance(args.get("sha"), str) or not esphome_tools._ESPHOME_SHA_RE.fullmatch(args["sha"].lower()):
+    if not isinstance(args.get("sha"), str) or not _ESPHOME_SHA_RE.fullmatch(args["sha"].lower()):
         return _tool_error("sha must be a commit id from get_esphome_history."), "invalid_request", _TOOL
     url = esphome_tools._esphome_builder_url(hass)
     if url is None:

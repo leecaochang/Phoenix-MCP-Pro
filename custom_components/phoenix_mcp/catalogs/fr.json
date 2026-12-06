@@ -1517,6 +1517,7 @@
       "providerCerebras": "Cerebras",
       "providerCloudflare": "Cloudflare Workers AI",
       "providerAzure": "Microsoft Azure",
+      "providerBedrock": "Amazon Bedrock",
       "providerDeepSeek": "DeepSeek",
       "providerFireworks": "Fireworks",
       "providerGemini": "Gemini",
@@ -1853,6 +1854,7 @@
         "provider_retry_exhausted": "Le fournisseur n'a pas répondu après environ {seconds} s de nouvelles tentatives. {detail}",
         "provider_silent": "Le fournisseur n'a rien envoyé pendant {seconds} s, la requête a donc été arrêtée.",
         "provider_transient": "Le fournisseur est temporairement indisponible.",
+        "plan_limit": "La limite d’utilisation du forfait du fournisseur est atteinte. Elle est réinitialisée à la fin de la fenêtre d’utilisation du forfait, ou vous pouvez ajouter du crédit et activer l’utilisation automatique du crédit. Aucun nouvel essai ne sera effectué.",
         "quota": "Le compte de fournisseur n’a plus de crédit ou a atteint sa limite de dépenses. Aucun nouvel essai ne sera effectué.",
         "rate_limit": "Le fournisseur est temporairement indisponible.",
         "request_too_large": "Ce message est trop volumineux pour être envoyé. Raccourcissez-le, retirez des images ou démarrez une nouvelle conversation avec /clear.",
@@ -2062,6 +2064,7 @@
       "zigbee_property.device": "Modifier la propriété Zigbee2MQTT {property} pour {label}",
       "zigbee_reconfigure": "Reconfigurer un appareil Zigbee",
       "zigbee_reconfigure.device": "Reconfigurer (ré-interroger) l'appareil Zigbee {label}",
+      "zigbee_reconfigure.device.z2m": "Reconfigurer l'appareil Zigbee {label}",
       "zigbee_remove": "Supprimer un appareil Zigbee",
       "zigbee_remove.device": "Supprimer l'appareil Zigbee {label} du réseau",
       "zigbee_reporting": "Configurer le rapport d'attributs Zigbee",
@@ -2705,6 +2708,8 @@
       "zigbee_reconfigure.body": "Cela interrogera à nouveau l'appareil Zigbee. Il peut être brièvement insensible. Les appareils sur batterie doivent être éveillés.",
       "zigbee_reconfigure.device.body": "Cela interrogera à nouveau {label}. Il peut être brièvement insensible. Les appareils sur batterie doivent être éveillés.",
       "zigbee_reconfigure.device.title": "Reconfigurer (ré-interroger) l'appareil Zigbee {label}",
+      "zigbee_reconfigure.device.z2m.body": "Cela appliquera à nouveau les liaisons et les rapports de {label}. Il peut être brièvement insensible. Les appareils sur batterie doivent être éveillés.",
+      "zigbee_reconfigure.device.z2m.title": "Reconfigurer l'appareil Zigbee {label}",
       "zigbee_reconfigure.title": "Reconfigurer un appareil Zigbee",
       "zigbee_remove.body": "Cela supprimera l'appareil Zigbee du réseau. La modification ne peut pas être annulée depuis cette approbation.",
       "zigbee_remove.device.body": "Cela supprimera {label} du réseau Zigbee. La modification ne peut pas être annulée depuis cette approbation.",
@@ -3142,8 +3147,8 @@
         "legacy": "Cette entrée ne contient aucun résumé des entrées et sorties.",
         "assistMatched": "Assist a reconnu une commande possible. L’exécution est consignée séparément.",
         "input": "Texte vérifié",
-        "contextHelp": "Il s’agit du texte utilisateur dans la demande de décision structurée. Les quantités de contexte figurent dans les données brutes ; les instructions du fournisseur sont exclues.",
-        "requestCompleted": "Demande au modèle terminée"
+        "requestCompleted": "Demande au modèle terminée",
+        "sent": "Texte envoyé"
       },
       "attachmentPrompt": "Message avec image ou fichier",
       "clearShort": "Effacer l’historique",
@@ -3644,7 +3649,8 @@
       "healthRemoveAddress": "Met en file une approbation qui retire cette adresse de votre configuration YAML.",
       "healthSetCountry": "Mettre en file une approbation qui définit le pays de Home Assistant d’après son fuseau horaire.",
       "healthSetCurrency": "Mettre en file une approbation qui définit la devise de Home Assistant selon son pays.",
-      "healthUseUsCustomary": "Mettre en file une approbation qui passe le système d’unités de Home Assistant aux unités usuelles américaines."
+      "healthUseUsCustomary": "Mettre en file une approbation qui passe le système d’unités de Home Assistant aux unités usuelles américaines.",
+      "textSent": "Dépliez votre message tel que Phoenix l’a envoyé au fournisseur d’IA."
     },
     "guide": {
       "title": "Guide",

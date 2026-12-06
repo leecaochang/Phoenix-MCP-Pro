@@ -39,6 +39,7 @@ from ..tool_common import (
 )
 from ..tool_contracts import handler_arguments
 from ..tools import esphome as esphome_tools
+from ..tools.esphome import _ESPHOME_BUILDER_ABSENT, _ESPHOME_FOLLOW_NOTE, _ESPHOME_NAME_RE, _ESPHOME_NOT_FOUND
 from ..yaml_includes import YamlParseError
 from .tool_defs import CAP_ESPHOME_WRITE, RENAME_ESPHOME_DEVICE
 
@@ -48,7 +49,7 @@ _ESPHOME_FRIENDLY_NAME_MAX_BYTES = 120
 _ESPHOME_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _ESPHOME_RENAME_NOTE = (
     "Renaming now: a build of the renamed file followed by an over-the-air flash is queued. "
-    f"{esphome_tools._ESPHOME_FOLLOW_NOTE} Until it finishes both the old and the new configuration are "
+    f"{_ESPHOME_FOLLOW_NOTE} Until it finishes both the old and the new configuration are "
     "listed, because the Device Builder writes the new file first and drops one only at the end: that is "
     "normal, and neither copy is yours to clean up. The device answers to the new name only once the flash "
     "has finished. If the flash fails, the Device Builder removes the new file by itself: the rename did "
@@ -124,7 +125,7 @@ async def esphome_rename_precheck(
         return refusal, rel, "", None
     resource = f"esphome:{rel}"
     new_name = args.get("new_name")
-    if not isinstance(new_name, str) or not esphome_tools._ESPHOME_NAME_RE.match(new_name):
+    if not isinstance(new_name, str) or not _ESPHOME_NAME_RE.match(new_name):
         return (_tool_error(
             "new_name must be a valid ESPHome device name: lowercase letters, digits and hyphens, not starting "
             "or ending with a hyphen, 31 characters or fewer."), "invalid_request", resource), rel, "", None
@@ -232,7 +233,7 @@ async def esphome_rename_mesa_gate(
         hass, access_key, [rel], write=True, reaches_device=True)).get(rel)
     owners = esphome_tools._esphome_entries_for_file(hass, rel, declared)
     if not esphome_tools._esphome_file_in_scope(hass, access_key, rel, write=True, declared=declared):
-        return _tool_error(esphome_tools._ESPHOME_NOT_FOUND), "denied", f"esphome:{rel}"
+        return _tool_error(_ESPHOME_NOT_FOUND), "denied", f"esphome:{rel}"
     registry = er.async_get(hass)
     entities = sorted({row.entity_id for entry in owners
                        for row in er.async_entries_for_config_entry(registry, entry.entry_id)})
@@ -271,7 +272,7 @@ async def _tool_rename_esphome_device(
         return _tool_error(error), "invalid_request", _TOOL
     url = esphome_tools._esphome_builder_url(hass)
     if url is None:
-        return _tool_error(esphome_tools._ESPHOME_BUILDER_ABSENT), "invalid_request", _TOOL
+        return _tool_error(_ESPHOME_BUILDER_ABSENT), "invalid_request", _TOOL
     refusal, rel, _new_name, text = await esphome_rename_precheck(hass, access_key, url, args)
     if refusal is not None:
         return refusal
@@ -305,7 +306,7 @@ async def _execute_rename_esphome_device(
         return _tool_error(_CAP_FORBIDDEN_MESSAGE), "denied", _TOOL
     url = esphome_tools._esphome_builder_url(hass)
     if url is None:
-        return _tool_error(esphome_tools._ESPHOME_BUILDER_ABSENT), "invalid_request", _TOOL
+        return _tool_error(_ESPHOME_BUILDER_ABSENT), "invalid_request", _TOOL
     refusal, rel, new_name, text = await esphome_rename_precheck(hass, access_key, url, args)
     if refusal is not None:
         return refusal

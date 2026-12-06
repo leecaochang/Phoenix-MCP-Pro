@@ -33,6 +33,7 @@ from ..tool_common import (
 )
 from ..tool_contracts import handler_arguments
 from ..tools import esphome as esphome_tools
+from ..tools.esphome import _ESPHOME_NOT_FOUND
 from .esphome_draft import (
     ESPHOME_BUILDER_TOO_OLD, esphome_too_old_refusal,
     ESPHOME_AUTOMATION_MAX_CHARS, ESPHOME_IDENTIFIER_RE, EsphomeDraftChecked, EsphomeDraftRead,
@@ -215,7 +216,7 @@ async def esphome_automation_preview(
         return refusal
     read = await hass.async_add_executor_job(esphome_draft_read, hass, path, rel)
     if isinstance(read, str):
-        outcome = "not_found" if read == esphome_tools._ESPHOME_NOT_FOUND else "invalid_request"
+        outcome = "not_found" if read == _ESPHOME_NOT_FOUND else "invalid_request"
         return _tool_refused_before_write(read), outcome, f"esphome:{rel}"
     location = esphome_location_wire(args["location"])
     try:
@@ -253,7 +254,7 @@ async def esphome_automation_preview(
     if isinstance(checked, str):
         return _esphome_refused(checked, rel)
     if not await esphome_after_in_scope(hass, access_key, rel, read.before, after, checked.declared):
-        return _tool_error(esphome_tools._ESPHOME_NOT_FOUND), "denied", f"esphome:{rel}"
+        return _tool_error(_ESPHOME_NOT_FOUND), "denied", f"esphome:{rel}"
     return EsphomeAutomationPlan(path, rel, read, checked, expected, whole_file=after != spliced)
 
 
@@ -372,7 +373,7 @@ async def _esphome_automation_execute(
             return _esphome_refused("The automation or the file changed while this change was prepared; nothing "
                                     "was written. List the automations again and retry.", rel)
         if err.error_code == "not_found":
-            return _tool_refused_before_write(esphome_tools._ESPHOME_NOT_FOUND), "not_found", f"esphome:{rel}"
+            return _tool_refused_before_write(_ESPHOME_NOT_FOUND), "not_found", f"esphome:{rel}"
         if err.error_code in _ESPHOME_REFUSED_CODES:
             return esphome_builder_refused(rel, err.error_code, "the automation change")
         return await esphome_effect_uncertain(hass, path, rel, after, err.error_code, "saving")

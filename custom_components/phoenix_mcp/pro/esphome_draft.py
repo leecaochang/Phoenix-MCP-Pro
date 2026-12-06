@@ -30,6 +30,7 @@ from ..esphome_yaml import (
 )
 from ..tool_common import _read_text_capped, _tool_refused_before_write, _tool_uncertain
 from ..tools import esphome as esphome_tools
+from ..tools.esphome import _ESPHOME_NOT_FOUND
 from ..yaml_includes import YamlParseError
 
 _LOGGER = logging.getLogger(__name__)
@@ -81,7 +82,7 @@ def esphome_draft_read(hass: HomeAssistant, path: str, rel: str) -> EsphomeDraft
     try:
         before = _read_text_capped(path)
     except FileNotFoundError:
-        return esphome_tools._ESPHOME_NOT_FOUND
+        return _ESPHOME_NOT_FOUND
     except (OSError, ValueError):
         return "The file cannot be read completely (too large, not UTF-8 text, or unreadable)."
     secret_values, _keys = esphome_secret_state(hass)

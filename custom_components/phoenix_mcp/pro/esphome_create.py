@@ -28,6 +28,7 @@ from ..tool_common import (
 )
 from ..tool_contracts import handler_arguments
 from ..tools import esphome as esphome_tools
+from ..tools.esphome import _ESPHOME_NAME_RE, _ESPHOME_PATH_REFUSED
 from .esphome_draft import (
     ESPHOME_IDENTIFIER_RE, ESPHOME_NAME_OUT_OF_SCOPE, esphome_builder_refused, esphome_effect_uncertain,
     esphome_new_file_in_scope,
@@ -50,7 +51,7 @@ Result = tuple[dict, str, str]
 
 def _esphome_create_args_refusal(args: dict) -> str | None:
     name = args.get("name")
-    if not isinstance(name, str) or not esphome_tools._ESPHOME_NAME_RE.match(name):
+    if not isinstance(name, str) or not _ESPHOME_NAME_RE.match(name):
         return ("name must be a valid ESPHome device name: lowercase letters, digits and hyphens, not starting "
                 "or ending with a hyphen, 31 characters or fewer.")
     if "friendly_name" in args and (message := _esphome_friendly_refusal(args["friendly_name"])):
@@ -80,7 +81,7 @@ async def esphome_create_precheck(
     """(refusal, path, rel): the jail, the name's adopted owner (if any) in scope, and nothing at that path yet."""
     located = await hass.async_add_executor_job(esphome_tools._locate_esphome_file, hass, f"{args['name']}.yaml")
     if located is None:
-        return (_tool_error(esphome_tools._ESPHOME_PATH_REFUSED), "invalid_request", _TOOL), "", ""
+        return (_tool_error(_ESPHOME_PATH_REFUSED), "invalid_request", _TOOL), "", ""
     path, rel, is_file = located
     if not esphome_new_file_in_scope(hass, access_key, rel, args["name"]):
         return (_tool_error(ESPHOME_NAME_OUT_OF_SCOPE), "denied", f"esphome:{rel}"), path, rel

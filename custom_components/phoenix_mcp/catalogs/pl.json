@@ -771,6 +771,7 @@
       "zigbee_property.device": "Zmień właściwość Zigbee2MQTT {property} dla {label}",
       "zigbee_reconfigure": "Przekonfiguruj urządzenie Zigbee",
       "zigbee_reconfigure.device": "Przekonfiguruj (przeprowadź ponowny wywiad) urządzenie Zigbee {label}",
+      "zigbee_reconfigure.device.z2m": "Przekonfiguruj urządzenie Zigbee {label}",
       "zigbee_remove": "Usuń urządzenie Zigbee",
       "zigbee_remove.device": "Usuń urządzenie Zigbee {label} z sieci",
       "zigbee_reporting": "Skonfiguruj raportowanie atrybutów Zigbee",
@@ -1123,6 +1124,7 @@
         "provider_retry_exhausted": "Dostawca nie odpowiedział po około {seconds} s ponawiania. {detail}",
         "provider_silent": "Dostawca nie wysłał niczego przez {seconds} s, więc żądanie zostało zatrzymane.",
         "provider_transient": "Dostawca jest tymczasowo niedostępny.",
+        "plan_limit": "Osiągnięto limit użycia planu u dostawcy. Zostanie zresetowany po zakończeniu okna użycia planu, albo możesz dodać środki i włączyć automatyczne użycie środków. Żądanie nie zostanie ponowione.",
         "quota": "Konto dostawcy wyczerpało środki lub osiągnęło limit wydatków. Próba nie zostanie ponowiona.",
         "rate_limit": "Dostawca jest tymczasowo niedostępny.",
         "request_too_large": "Ta wiadomość jest zbyt duża, aby ją wysłać. Skróć ją, usuń obrazy lub rozpocznij nową rozmowę poleceniem /clear.",
@@ -2360,6 +2362,7 @@
       "providerCerebras": "Cerebras",
       "providerCloudflare": "Cloudflare Workers AI",
       "providerAzure": "Microsoft Azure",
+      "providerBedrock": "Amazon Bedrock",
       "providerDeepSeek": "DeepSeek",
       "providerFireworks": "Fireworks",
       "providerGemini": "Gemini",
@@ -2850,6 +2853,8 @@
       "zigbee_reconfigure.body": "Spowoduje to ponowne przeprowadzenie wywiadu z urządzeniem Zigbee. Może przez chwilę nie odpowiadać. Urządzenia na baterie muszą być rozbudzone.",
       "zigbee_reconfigure.device.body": "Spowoduje to ponowne przeprowadzenie wywiadu z {label}. Może przez chwilę nie odpowiadać. Urządzenia na baterie muszą być rozbudzone.",
       "zigbee_reconfigure.device.title": "Przekonfiguruj (przeprowadź ponowny wywiad) urządzenie Zigbee {label}",
+      "zigbee_reconfigure.device.z2m.body": "Spowoduje to ponowne zastosowanie powiązań i raportowania dla {label}. Może przez chwilę nie odpowiadać. Urządzenia na baterie muszą być rozbudzone.",
+      "zigbee_reconfigure.device.z2m.title": "Przekonfiguruj urządzenie Zigbee {label}",
       "zigbee_reconfigure.title": "Przekonfiguruj urządzenie Zigbee",
       "zigbee_remove.body": "Spowoduje to usunięcie urządzenia Zigbee z sieci. Zmiany nie można cofnąć z tego zatwierdzenia.",
       "zigbee_remove.device.body": "Spowoduje to usunięcie {label} z sieci Zigbee. Zmiany nie można cofnąć z tego zatwierdzenia.",
@@ -3295,8 +3300,8 @@
         "legacy": "Ten wpis nie zawiera zapisanego podsumowania danych wejściowych i wyjściowych.",
         "assistMatched": "Assist rozpoznał możliwe polecenie. Wykonanie jest rejestrowane osobno.",
         "input": "Sprawdzony tekst",
-        "contextHelp": "To tekst użytkownika w ustrukturyzowanym żądaniu decyzji. Liczby elementów kontekstu są w sekcji Surowe dane; instrukcje dostawcy są pominięte.",
-        "requestCompleted": "Żądanie do modelu zakończone"
+        "requestCompleted": "Żądanie do modelu zakończone",
+        "sent": "Wysłany tekst"
       },
       "attachmentPrompt": "Wiadomość z obrazem lub plikiem",
       "clearShort": "Wyczyść historię",
@@ -3801,7 +3806,8 @@
       "healthRemoveAddress": "Dodaje do kolejki zatwierdzenie, które usuwa ten adres z Twojej konfiguracji YAML.",
       "healthSetCountry": "Dodaj do kolejki akceptację, która ustawia kraj Home Assistant na podstawie jego strefy czasowej.",
       "healthSetCurrency": "Dodaj do kolejki akceptację, która ustawia walutę Home Assistant zgodnie z jego krajem.",
-      "healthUseUsCustomary": "Dodaj do kolejki akceptację, która przełącza układ jednostek Home Assistant na jednostki amerykańskie."
+      "healthUseUsCustomary": "Dodaj do kolejki akceptację, która przełącza układ jednostek Home Assistant na jednostki amerykańskie.",
+      "textSent": "Rozwiń swoją wiadomość w postaci, w jakiej Phoenix wysłał ją do dostawcy AI."
     },
     "guide": {
       "title": "Przewodnik",

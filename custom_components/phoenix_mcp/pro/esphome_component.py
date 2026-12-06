@@ -26,6 +26,7 @@ from ..tool_common import (
 )
 from ..tool_contracts import handler_arguments
 from ..tools import esphome as esphome_tools
+from ..tools.esphome import _ESPHOME_NOT_FOUND
 from .esphome_draft import (
     ESPHOME_BUILDER_TOO_OLD, esphome_too_old_refusal,
     ESPHOME_FIELDS_MAX_CHARS, ESPHOME_IDENTIFIER_RE, EsphomeDraftChecked, EsphomeDraftRead, esphome_after_in_scope,
@@ -65,7 +66,7 @@ async def esphome_component_preview(
         return refusal, path, rel, None, None
     read = await hass.async_add_executor_job(esphome_draft_read, hass, path, rel)
     if isinstance(read, str):
-        outcome = "not_found" if read == esphome_tools._ESPHOME_NOT_FOUND else "invalid_request"
+        outcome = "not_found" if read == _ESPHOME_NOT_FOUND else "invalid_request"
         return (_tool_refused_before_write(read), outcome, f"esphome:{rel}"), path, rel, None, None
     try:
         res = await esphome_builder_dry_run(hass, url, "devices/add_component", {
@@ -87,7 +88,7 @@ async def esphome_component_preview(
     if isinstance(checked, str):
         return _esphome_refused(checked, rel), path, rel, None, None
     if not await esphome_after_in_scope(hass, access_key, rel, read.before, merged, checked.declared):
-        return (_tool_error(esphome_tools._ESPHOME_NOT_FOUND), "denied", f"esphome:{rel}"), path, rel, None, None
+        return (_tool_error(_ESPHOME_NOT_FOUND), "denied", f"esphome:{rel}"), path, rel, None, None
     return None, path, rel, read, checked
 
 
@@ -193,7 +194,7 @@ async def _execute_add_esphome_component(
             return _esphome_refused("The file changed while this component was prepared; nothing was written. "
                                     "Try again.", rel)
         if err.error_code == "not_found":
-            return _tool_refused_before_write(esphome_tools._ESPHOME_NOT_FOUND), "not_found", f"esphome:{rel}"
+            return _tool_refused_before_write(_ESPHOME_NOT_FOUND), "not_found", f"esphome:{rel}"
         if err.error_code in _ESPHOME_REFUSED_CODES:
             return esphome_builder_refused(rel, err.error_code, "the file")
         return await esphome_effect_uncertain(hass, path, rel, checked.after, err.error_code, "saving")

@@ -10,16 +10,15 @@ on:
 permissions:
   contents: read
 
-# This repository holds the built integration, not the sources it is built from. The jobs below
-# test what ships: they check out the Phoenix MCP commit PROVENANCE.json names, replace the core's
-# integration with the committed one, and run the core's own suites against it.
+# This repository holds the built integration and Pro's tests and panel source, not the core it
+# is built on. The jobs below test what ships: they check out the Phoenix MCP commit
+# PROVENANCE.json names, replace the core's integration with the committed one, add Pro's tests
+# and panel source from overlay/, and run the core's suites and Pro's against it. This is also the
+# way to run the tests by hand: the same steps on a local checkout of both repositories, or
+# scripts/build_pro.py, which assembles the same tree from a core checkout and runs every suite.
 #
-# Two things the build produces are not in this repository, so the jobs reproduce or skip them:
-#   - frontend_src/guide/tool_reference.json is generated from the integration. The build
-#     rewrites it; the jobs do the same before the tests, as the build does.
-#   - frontend_src/edition/active.ts is the panel's copy of the edition constants. Three tests
-#     compare it with the backend, and it is a build input, so they are skipped here and run
-#     by the build.
+# frontend_src/guide/tool_reference.json is generated from the integration, so the jobs rewrite it
+# before the tests, as the build does.
 jobs:
   provenance:
     name: Shipped files match PROVENANCE.json
@@ -104,9 +103,6 @@ jobs:
           print(f"Imported {len(names)} Phoenix modules on Home Assistant 2026.11.0")
           PY
           python -m pytest -q tests/ \
-            --deselect tests/test_edition.py::test_the_panel_names_the_same_edition_and_capabilities \
-            --deselect tests/test_edition.py::test_the_panel_offers_the_wide_debug_capture_exactly_when_the_edition_does \
-            --deselect tests/test_edition.py::test_the_panel_grants_personas_what_the_edition_does
 
   pytest:
     name: Python (pytest)
@@ -142,10 +138,24 @@ jobs:
         run: python -m mypy
       - name: Run pytest
         # No coverage gate: the core's floors measure the core's own tests, and the Pro modules
-        # are exercised by the Pro test suite, which is not part of this repository.
+        # are exercised by Pro's tests (tests/pro), which run in the same pass.
         working-directory: core
         run: >-
           python -m pytest -q
-          --deselect tests/test_edition.py::test_the_panel_names_the_same_edition_and_capabilities
-          --deselect tests/test_edition.py::test_the_panel_offers_the_wide_debug_capture_exactly_when_the_edition_does
-          --deselect tests/test_edition.py::test_the_panel_grants_personas_what_the_edition_does
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # The core's Node version, which matches the npm that wrote its lockfile.
+          node-version-file: core/.nvmrc
+          cache: npm
+          cache-dependency-path: core/package-lock.json
+      - name: Install panel dependencies
+        working-directory: core
+        run: npm ci
+      - name: Typecheck the panel
+        working-directory: core
+        run: npx tsc --noEmit -p tsconfig.json
+      - name: Run the panel tests (vitest)
+        # In this job, after the Tool Reference is rewritten for the Pro tools, which the panel's
+        # Guide tests read.
+        working-directory: core
+        run: npm run test

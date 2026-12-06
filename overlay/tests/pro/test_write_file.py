@@ -1,0 +1,226 @@
+"""write_file writes only inside the file jail, under its own capability, with recovery and history.
+
+Cases run through the real dispatcher, Confirm gate and approved executor, against files in a
+temporary configuration directory.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import uuid
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.util.dt import utcnow
+
+from custom_components.phoenix_mcp.access_key_store import AccessKeyRecord, PermissionTree
+from custom_components.phoenix_mcp.data import PhoenixData
+from custom_components.phoenix_mcp.edition import RECOVERY_ADAPTERS, VERSION_RESTORERS
+from custom_components.phoenix_mcp.helpers import content_hash
+from custom_components.phoenix_mcp.pro import file_restore
+from custom_components.phoenix_mcp.tool_catalog import build_mcp_tool_list
+from custom_components.phoenix_mcp.tool_dispatch import _call_tool, async_execute_approved_tool
+from custom_components.phoenix_mcp.version_store import VersionStore
+
+CARD = "class ClockCard extends HTMLElement {}\ncustomElements.define('clock-card', ClockCard);\n"
+EDITED = CARD.replace("ClockCard", "WallClock")
+SECRET = "const token = 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.abcdefghijklmnop';\n"
+
+
+class ApprovalStore:
+    """The slice of the integration store the Confirm gate keeps pending approvals in."""
+
+    def __init__(self) -> None:
+        self.pending: list = []
+        self.async_lock = asyncio.Lock()
+        self.async_save = AsyncMock()
+
+    def get_pending_approvals(self) -> list:
+        return self.pending
+
+    def set_pending_approvals(self, approvals: list) -> None:
+        self.pending = approvals
+
+    def get_settings(self):
+        return SimpleNamespace(mesa_mode="off", notify_on_approval=False)
+
+
+def _key(mode: str = "allow", **extra) -> AccessKeyRecord:
+    return AccessKeyRecord(
+        id=str(uuid.uuid4()), name="t", access_key_hash="x", created_at=utcnow(), created_by="u",
+        permissions=PermissionTree(), edition_caps={"cap_file_write": mode}, **extra,
+    )
+
+
+def _data() -> PhoenixData:
+    return PhoenixData(store=ApprovalStore(), rate_limiter=MagicMock(), audit=MagicMock(), versions=VersionStore(), mesa=None)
+
+
+def _text(result: dict) -> str:
+    return result["content"][0]["text"]
+
+
+def _read(path: str) -> str | None:
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8", newline="") as stream:
+        return stream.read()
+
+
+@pytest.fixture
+def config(hass: HomeAssistant, tmp_path) -> str:
+    hass.config.config_dir = str(tmp_path)
+    for folder in ("www", "themes", "custom_templates", ".storage"):
+        os.makedirs(tmp_path / folder, exist_ok=True)
+    return str(tmp_path)
+
+
+async def _call(hass, key, data, **args):
+    return await _call_tool("write_file", args, key, hass, data)
+
+
+async def test_denied_by_default_and_never_opened_by_pass_through(hass, config):
+    for key in (_key("deny"), _key("deny", pass_through=True)):
+        content, outcome, _ = await _call(hass, key, _data(), path="www/clock.js", content=CARD, expected_hash="")
+        assert outcome == "denied"
+    assert _read(os.path.join(config, "www", "clock.js")) is None
+
+
+async def test_the_tool_is_listed_only_for_a_key_holding_the_capability(hass, config):
+    data = _data()
+    data.hass = hass
+    assert "write_file" not in {tool["name"] for tool in build_mcp_tool_list(_key("deny"), data)}
+    assert "write_file" in {tool["name"] for tool in build_mcp_tool_list(_key("allow"), data)}
+
+
+async def test_creates_a_file_with_recovery_and_history(hass, config):
+    data = _data()
+    content, outcome, resource = await _call(hass, _key(), data, path="www/cards/clock.js", content=CARD, expected_hash="")
+    assert outcome == "allowed" and resource == "file:www/cards/clock.js"
+    body = json.loads(_text(content))
+    assert body["action"] == "created" and body["recovery_id"]
+    assert _read(os.path.join(config, "www", "cards", "clock.js")) == CARD
+    record = data.config_recovery.get(body["recovery_id"])
+    assert record["phase"] == "verified" and record["source"]["content"] == CARD
+    (version,) = data.versions.list_for("file", "www/cards/clock.js")
+    assert version.action == "create" and version.after["content"] == CARD
+
+
+async def test_replacing_needs_the_hash_of_the_current_file(hass, config):
+    path = os.path.join(config, "www", "clock.js")
+    data = _data()
+    await _call(hass, _key(), data, path="www/clock.js", content=CARD, expected_hash="")
+    content, outcome, _ = await _call(hass, _key(), data, path="www/clock.js", content=EDITED, expected_hash="")
+    assert outcome == "invalid_request" and "already exists" in _text(content)
+    content, outcome, _ = await _call(hass, _key(), data, path="www/clock.js", content=EDITED, expected_hash=content_hash("stale"))
+    assert outcome == "invalid_request" and _read(path) == CARD
+    content, outcome, _ = await _call(hass, _key(), data, path="www/clock.js", content=EDITED, expected_hash=content_hash(CARD))
+    assert outcome == "allowed" and json.loads(_text(content))["action"] == "overwrote"
+    assert _read(path) == EDITED
+
+
+@pytest.mark.parametrize("path", ["../secrets.yaml", ".storage/core.config", "configuration.yaml", "www/../secrets.yaml", "/etc/passwd"])
+async def test_only_the_file_jail_is_writable(hass, config, path):
+    content, outcome, _ = await _call(hass, _key(), _data(), path=path, content=CARD, expected_hash="")
+    assert outcome == "denied"
+    assert _read(os.path.join(config, ".storage", "core.config")) is None
+
+
+async def test_credential_shaped_text_is_refused_before_any_approval(hass, config):
+    data = _data()
+    content, outcome, _ = await _call(hass, _key("confirm"), data, path="www/a.js", content=CARD + SECRET, expected_hash="")
+    assert outcome == "invalid_request" and "line 3" in _text(content) and "eyJ" not in _text(content)
+    assert data.store.pending == [] and _read(os.path.join(config, "www", "a.js")) is None
+    with open(os.path.join(config, "www", "b.js"), "w", encoding="utf-8") as stream:
+        stream.write(SECRET)
+    content, outcome, _ = await _call(hass, _key(), data, path="www/b.js", content=CARD, expected_hash=content_hash(SECRET))
+    assert outcome == "invalid_request" and _read(os.path.join(config, "www", "b.js")) == SECRET
+
+
+async def test_confirm_queues_and_the_approval_writes_only_the_reviewed_file(hass, config):
+    path = os.path.join(config, "www", "clock.js")
+    data = _data()
+    key = _key("confirm")
+    content, outcome, _ = await _call(hass, key, data, path="www/clock.js", content=CARD, expected_hash="")
+    assert outcome == "pending_approval" and _read(path) is None
+    (approval,) = data.store.pending
+    stored = approval["args"] if isinstance(approval, dict) else approval.args
+    _, outcome, _ = await async_execute_approved_tool("write_file", stored, key, hass, data)
+    assert outcome == "allowed" and _read(path) == CARD
+
+    await _call(hass, key, data, path="www/clock.js", content=EDITED, expected_hash=content_hash(CARD))
+    stored = data.store.pending[-1]["args"] if isinstance(data.store.pending[-1], dict) else data.store.pending[-1].args
+    with open(path, "w", encoding="utf-8") as stream:
+        stream.write("// a person's edit\n")
+    _, outcome, _ = await async_execute_approved_tool("write_file", stored, key, hass, data)
+    assert outcome == "invalid_request" and _read(path) == "// a person's edit\n"
+
+
+async def test_writing_a_theme_reloads_themes(hass, config):
+    calls: list[ServiceCall] = []
+
+    async def reload(call: ServiceCall) -> None:
+        calls.append(call)
+
+    hass.services.async_register("frontend", "reload_themes", reload)
+    content, outcome, _ = await _call(hass, _key(), _data(), path="themes/dark.yaml", content="dark:\n  primary-color: black\n", expected_hash="")
+    assert outcome == "allowed" and json.loads(_text(content))["post_action"] == "themes_reloaded"
+    assert len(calls) == 1
+
+
+async def test_line_endings_survive_write_and_read_back(hass, config):
+    windows = "line one\r\nline two\r\n"
+    _, outcome, _ = await _call(hass, _key(), _data(), path="custom_templates/macros.jinja", content=windows, expected_hash="")
+    assert outcome == "allowed"
+    assert _read(os.path.join(config, "custom_templates", "macros.jinja")) == windows
+
+
+async def test_restore_adapters_are_registered():
+    assert RECOVERY_ADAPTERS["authored_file"] is file_restore.ADAPTER
+    assert VERSION_RESTORERS["file"] is file_restore.restore_version
+
+
+async def test_a_version_restores_the_earlier_content(hass, config):
+    path = os.path.join(config, "www", "clock.js")
+    data = _data()
+    await _call(hass, _key(), data, path="www/clock.js", content=CARD, expected_hash="")
+    await _call(hass, _key(), data, path="www/clock.js", content=EDITED, expected_hash=content_hash(CARD))
+    _, outcome, _ = await file_restore.restore_version("www/clock.js", {"content": CARD}, _key(), hass, data)
+    assert outcome == "allowed" and _read(path) == CARD
+
+
+async def test_a_recovery_restore_takes_a_receipt_and_removes_a_created_file(hass, config):
+    path = os.path.join(config, "www", "clock.js")
+    data = _data()
+    key = _key()
+    content, _, _ = await _call(hass, key, data, path="www/clock.js", content=CARD, expected_hash="")
+    rid = json.loads(_text(content))["recovery_id"]
+    receipt, outcome, _ = await _call_tool("restore_configuration", {"recovery_id": rid, "side": "before"}, key, hass, data)
+    assert outcome == "allowed"
+    receipt = json.loads(_text(receipt))
+    assert receipt["status"] == "needs_confirmation" and receipt["diff"]["after"] is None
+    _, outcome, _ = await _call_tool("restore_configuration", {
+        "recovery_id": rid, "side": "before",
+        "snapshot_digest": receipt["snapshot_digest"], "target_fingerprint": receipt["target_fingerprint"],
+    }, key, hass, data)
+    assert outcome == "allowed" and _read(path) is None
+
+
+async def test_a_recovery_restore_refuses_a_file_changed_since_the_receipt(hass, config):
+    path = os.path.join(config, "www", "clock.js")
+    data = _data()
+    key = _key()
+    content, _, _ = await _call(hass, key, data, path="www/clock.js", content=CARD, expected_hash="")
+    rid = json.loads(_text(content))["recovery_id"]
+    receipt = json.loads(_text((await _call_tool("restore_configuration", {"recovery_id": rid, "side": "before"}, key, hass, data))[0]))
+    with open(path, "w", encoding="utf-8") as stream:
+        stream.write(EDITED)
+    content, outcome, _ = await _call_tool("restore_configuration", {
+        "recovery_id": rid, "side": "before",
+        "snapshot_digest": receipt["snapshot_digest"], "target_fingerprint": receipt["target_fingerprint"],
+    }, key, hass, data)
+    assert outcome == "invalid_request" and _read(path) == EDITED

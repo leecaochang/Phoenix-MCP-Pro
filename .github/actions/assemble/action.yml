@@ -1,8 +1,9 @@
 name: Assemble Phoenix MCP Pro for testing
 description: >
-  Check out the Phoenix MCP commit that PROVENANCE.json names into core/ and put this repository's
-  committed integration in place of the core's own, so the core's tests run against the files that
-  ship. Run it after checking out this repository.
+  Check out the Phoenix MCP commit that PROVENANCE.json names into core/, put this repository's
+  committed integration in place of the core's own, and add Pro's tests and panel source from the
+  overlay, so the core's tests and Pro's run against the files that ship. Run it after checking out
+  this repository.
 
 runs:
   using: composite
@@ -30,3 +31,10 @@ runs:
       run: |
         rm -rf core/custom_components/phoenix_mcp
         cp -R custom_components/phoenix_mcp core/custom_components/phoenix_mcp
+    - name: Add Pro's tests and panel source
+      # As the build does: the panel's edition file is replaced, Pro's folders are added.
+      shell: bash
+      run: |
+        cp overlay/frontend/edition/active.ts core/frontend_src/edition/active.ts
+        cp -R overlay/frontend/pro core/frontend_src/pro
+        cp -R overlay/tests/pro core/tests/pro

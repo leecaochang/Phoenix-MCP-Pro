@@ -41,9 +41,5 @@ jobs:
         run: python -c "from tests.tool_reference_build import write; write()"
       - name: Run pytest
         working-directory: core
-        # The three panel-source tests belong to the build; see tests.yml.
         run: >-
           python -m pytest -q tests/
-          --deselect tests/test_edition.py::test_the_panel_names_the_same_edition_and_capabilities
-          --deselect tests/test_edition.py::test_the_panel_offers_the_wide_debug_capture_exactly_when_the_edition_does
-          --deselect tests/test_edition.py::test_the_panel_grants_personas_what_the_edition_does

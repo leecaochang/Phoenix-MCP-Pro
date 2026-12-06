@@ -4,7 +4,7 @@
 
 Phoenix MCP Pro는 Home Assistant 마켓플레이스의 제한이 없는 [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP)입니다. 같은 코드로 빌드한 같은 통합 구성 요소이며, 액세스 키, 권한, MESA 규칙, 승인도 모두 같습니다. Pro는 YAML과 파일 편집처럼 마켓플레이스에서 허용하지 않는 도구를 추가합니다.
 
-모든 Pro 도구는 각자의 기능 뒤에 있으며, 이 기능은 직접 변경하기 전까지 모든 액세스 키와 모든 페르소나에서 접근 거부 상태입니다.
+모든 Pro 도구는 각자의 기능 뒤에 있습니다. 이 기능은 직접 변경하기 전까지 접근 거부 상태이지만, 이 기능이 포함된 페르소나의 키에서는 확인으로 시작합니다.
 
 ## Pro가 추가하는 기능
 
@@ -21,12 +21,12 @@ Phoenix MCP Pro는 Home Assistant 마켓플레이스의 제한이 없는 [Phoeni
 Pro는 마켓플레이스 에디션을 대체하며, 두 에디션을 함께 설치할 수는 없습니다. Home Assistant가 액세스 키, 설정, 기록을 통합 구성 요소의 파일과 별도로 저장하므로 그대로 유지됩니다.
 
 1. 마켓플레이스에서 Phoenix MCP를 열고 제거합니다. 설정 > 기기 및 서비스에서 Phoenix MCP 통합 구성 요소는 삭제하지 마세요.
-2. 마켓플레이스에서 `https://github.com/leecaochang/Phoenix-MCP-Pro`를 유형이 통합 구성 요소인 사용자 지정 저장소로 추가합니다.
+2. 마켓플레이스에서 **링크로 추가**를 열고 **GitHub 링크**에 `https://github.com/leecaochang/Phoenix-MCP-Pro`를 입력한 다음 **추가**를 선택합니다. 마켓플레이스에서 유형을 묻는 경우 **통합 구성 요소**를 선택합니다. 추가하려면 GitHub 연결이 필요하며, **추가**를 선택하면 Home Assistant가 연결을 요청합니다.
 3. Phoenix MCP Pro를 설치한 다음 Home Assistant를 다시 시작합니다.
 
 Phoenix 패널의 설정 > 일반 > 정보에서 실행 중인 에디션을 확인할 수 있습니다. Phoenix MCP를 먼저 제거하지 않고 Pro를 설치하면 Pro가 Home Assistant에 수리 항목을 띄웁니다. 마켓플레이스에 여전히 마켓플레이스 에디션이 표시되므로, 다음 업데이트가 Pro를 대체하기 때문입니다.
 
-되돌리려면 마켓플레이스에서 Phoenix MCP Pro를 제거하고 Phoenix MCP를 다시 설치합니다. Pro 기능에 대한 허용은 삭제되므로, Pro로 다시 돌아오면 접근 거부로 시작합니다.
+되돌리려면 마켓플레이스에서 Phoenix MCP Pro를 제거하고 Phoenix MCP를 다시 설치합니다. Pro 기능에 대한 허용은 삭제됩니다. Pro로 다시 돌아오면, 해당 기능이 포함된 페르소나를 계속 사용하는 키는 확인으로 다시 받고, 나머지는 접근 거부로 시작합니다.
 
 ## 버전
 

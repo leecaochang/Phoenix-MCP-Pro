@@ -1,7 +1,9 @@
 """set_yaml_config and patch_yaml_config write only where configuration.yaml loads, under cap_yaml_write.
 
-Cases run through the real dispatcher, Confirm gate and approved executor, against files in a
-temporary configuration directory. The mount scan is also checked on its own.
+A write that changes automations, scripts, scenes or host commands also meets the checks the
+core's authoring tools apply. Cases run through the real dispatcher, Confirm gate and approved
+executor, against files in a temporary configuration directory. The mount scan and the write
+reach are also checked on their own.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util.dt import utcnow
 
 from custom_components.phoenix_mcp import catalog_text
-from custom_components.phoenix_mcp.access_key_store import AccessKeyRecord, PermissionTree
+from custom_components.phoenix_mcp.access_key_store import AccessKeyRecord, PermissionNode, PermissionTree
 from custom_components.phoenix_mcp.const import REDACTION_SENTINEL
 from custom_components.phoenix_mcp.data import PhoenixData
 from custom_components.phoenix_mcp.edition import RECOVERY_ADAPTERS, VERSION_RESTORERS
@@ -269,6 +271,10 @@ async def test_an_unreadable_protected_branch_or_configuration_refuses(hass, con
     ("http:\n  server_port: 8123\n", "http:\n  server_port: 8123\n  trusted_proxies: [10.0.0.1]\n", "http.trusted_proxies"),
     ("homeassistant:\n  packages: {}\n", "homeassistant: {}\n", "homeassistant.packages"),
     ("frontend:\n  extra_module_url: [/local/a.js]\n", "frontend:\n  extra_module_url: [/local/b.js]\n", "frontend.extra_module_url"),
+    ("http:\n  server_port: 8123\n", "http: !include templates.yaml\n", "http"),
+    ("default_config:\n", "default_config:\nhomeassistant: !include templates.yaml\n", "homeassistant"),
+    ("lovelace: !include a.yaml\n", "lovelace: !include b.yaml\n", "lovelace"),
+    ("http: !include a.yaml\n", "http:\n  server_port: 8123\n", "http"),
 ])
 async def test_a_protected_subtree_change_is_refused(hass, config, before, after, path):
     _write(config, "configuration.yaml", before)
@@ -281,8 +287,12 @@ async def test_a_protected_subtree_change_is_refused(hass, config, before, after
 async def test_an_unchanged_protected_value_and_ordinary_keys_pass(hass, config):
     before = "http:\n  trusted_proxies:\n    - 10.0.0.1\n"
     _write(config, "configuration.yaml", before)
-    after = before + "shell_command:\n  hello: echo hi\n"
+    after = before + "logger:\n  default: info\n"
     _, outcome, _ = await _set(hass, _key(), _data(), content=after, expected_hash=_hash(config))
+    assert outcome == "allowed"
+    _write(config, "configuration.yaml", "lovelace: !include dashboards.yaml\n")
+    _, outcome, _ = await _set(hass, _key(), _data(), content="lovelace: !include dashboards.yaml\nlogger:\n",
+                               expected_hash=_hash(config))
     assert outcome == "allowed"
 
 
@@ -529,6 +539,210 @@ async def test_a_recovery_restore_needs_the_capability(hass, config):
     record = data.config_recovery.get(rid)
     result, outcome, _ = await yaml_restore.request_restore({}, record, "before", _key("deny"), hass, data, "", None)
     assert outcome == "denied"
+
+
+# ---------------------------------------------------------------------------
+# Automations, scripts, scenes and host commands meet the authoring tools' checks
+# ---------------------------------------------------------------------------
+
+UNLOCK = (
+    "- id: unlock_timer\n  alias: Unlock\n  triggers:\n    - trigger: time_pattern\n      minutes: '/5'\n"
+    "  actions:\n    - action: lock.unlock\n      target:\n        entity_id: lock.front_door\n"
+)
+LIGHT = "- id: lights\n  alias: Lights\n  triggers: []\n  actions:\n    - action: light.turn_on\n"
+SHELL = "- id: shell\n  alias: Shell\n  triggers: []\n  actions:\n    - action: shell_command.wipe\n"
+
+
+@pytest.fixture
+def authored(hass: HomeAssistant, config: str) -> str:
+    _write(config, "configuration.yaml",
+           CONFIG + "automation: !include automations.yaml\nscript: !include scripts.yaml\nscene: !include scenes.yaml\n")
+    for rel in ("automations.yaml", "scenes.yaml"):
+        _write(config, rel, "[]\n")
+    _write(config, "scripts.yaml", "{}\n")
+    hass.states.async_set("lock.front_door", "locked")
+    hass.states.async_set("light.kitchen", "off")
+    return config
+
+
+def _grant(**caps) -> AccessKeyRecord:
+    """A key at Allow for YAML writes and the named core capabilities, writing light.kitchen and lock.front_door."""
+    key = _key(**caps)
+    key.permissions = PermissionTree(entities={
+        "light.kitchen": PermissionNode(state="GREEN"), "lock.front_door": PermissionNode(state="GREEN")})
+    return key
+
+
+async def test_a_yaml_write_cannot_author_an_automation_the_key_could_not_create(hass, authored):
+    key = _key(cap_automation_write="deny")
+    _, outcome, _ = await _call_tool("create_automation", {"config": {}}, key, hass, _data())
+    assert outcome == "denied"
+    _, outcome, _ = await _set(hass, key, _data(), file="automations.yaml", content=UNLOCK,
+                               expected_hash=_hash(authored, "automations.yaml"))
+    assert outcome == "denied"
+    _write(authored, "automations.yaml", LIGHT)
+    _, outcome, _ = await _patch(hass, key, _data(), path=[0, "actions"],
+                                 content="- action: lock.unlock\n  target:\n    entity_id: lock.front_door\n",
+                                 file="automations.yaml", expected_hash=_hash(authored, "automations.yaml"))
+    assert outcome == "denied" and _read(authored, "automations.yaml") == LIGHT
+    _write(authored, "automations.yaml", "[]\n")
+    new = _read(authored, "configuration.yaml").replace("automation: !include automations.yaml\n",
+                                                         "automation: !include unlock.yaml\n")
+    _write(authored, "unlock.yaml", UNLOCK)
+    _, outcome, _ = await _set(hass, key, _data(), content=new, expected_hash=_hash(authored))
+    assert outcome == "denied"
+    assert _read(authored, "automations.yaml") == "[]\n" and "unlock.yaml" not in _read(authored, "configuration.yaml")
+
+
+@pytest.mark.parametrize("rel,content,cap", [
+    ("scripts.yaml", "wipe:\n  sequence:\n    - action: light.turn_on\n", "cap_script_write"),
+    ("scenes.yaml", "- name: Evening\n  entities:\n    light.kitchen: 'on'\n", "cap_scene_write"),
+])
+async def test_scripts_and_scenes_need_their_own_capability(hass, authored, rel, content, cap):
+    before = _read(authored, rel)
+    _, outcome, _ = await _set(hass, _grant(**{cap: "deny"}), _data(), file=rel, content=content,
+                               expected_hash=_hash(authored, rel))
+    assert outcome == "denied" and _read(authored, rel) == before
+    _, outcome, _ = await _set(hass, _grant(**{cap: "allow"}), _data(), file=rel, content=content,
+                               expected_hash=_hash(authored, rel))
+    assert outcome == "allowed" and _read(authored, rel) == content
+
+
+async def test_the_stricter_mode_gates_and_the_executor_rechecks_it(hass, authored):
+    data, key = _data(), _key(cap_automation_write="confirm")
+    _, outcome, _ = await _set(hass, key, data, file="automations.yaml", content=LIGHT,
+                               expected_hash=_hash(authored, "automations.yaml"))
+    assert outcome == "pending_approval" and _read(authored, "automations.yaml") == "[]\n"
+    key.cap_automation_write = "deny"
+    _, outcome, _ = await async_execute_approved_tool("set_yaml_config", _args(data.store.pending[0]), key, hass, data)
+    assert outcome == "denied" and _read(authored, "automations.yaml") == "[]\n"
+    key.cap_automation_write = "allow"
+    _, outcome, _ = await async_execute_approved_tool("set_yaml_config", _args(data.store.pending[0]), key, hass, data)
+    assert outcome == "allowed" and _read(authored, "automations.yaml") == LIGHT
+
+
+async def test_a_reviewed_action_waits_for_a_person_at_allow(hass, authored):
+    data, key = _data(), _key(cap_automation_write="allow")
+    _, outcome, _ = await _set(hass, key, data, file="automations.yaml", content=SHELL,
+                               expected_hash=_hash(authored, "automations.yaml"))
+    assert outcome == "pending_approval" and _read(authored, "automations.yaml") == "[]\n"
+    assert data.store.pending[0]["diff"]["reviewed_actions"] == ["shell_command.wipe"]
+    _, outcome, _ = await _set(hass, key, _data(), file="automations.yaml", content=LIGHT,
+                               expected_hash=_hash(authored, "automations.yaml"))
+    assert outcome == "allowed"
+
+
+async def test_an_automation_template_meets_the_template_check(hass, authored):
+    bad = LIGHT.replace("triggers: []", "triggers: []\n  conditions:\n    - condition: template\n"
+                        "      value_template: \"{{ as_timestamp('\\\\ud800', 0) }}\"")
+    content, outcome, _ = await _set(hass, _key(cap_automation_write="allow"), _data(), file="automations.yaml",
+                                     content=bad, expected_hash=_hash(authored, "automations.yaml"))
+    assert outcome == "invalid_request" and "Templates refused" in _text(content)
+    assert _read(authored, "automations.yaml") == "[]\n"
+
+
+@pytest.mark.parametrize("block,key_name", [
+    ("shell_command:\n  wipe: rm -rf /tmp/x\n", "shell_command"),
+    ("command_line:\n  - switch:\n      name: Pump\n      command_on: echo on\n", "command_line"),
+    ("rest_command:\n  ping:\n    url: http://example.com\n", "rest_command"),
+])
+async def test_a_host_command_key_waits_for_a_person_and_removing_it_does_not(hass, config, block, key_name):
+    data = _data()
+    _, outcome, _ = await _set(hass, _key(), data, content=CONFIG + block, expected_hash=_hash(config))
+    assert outcome == "pending_approval" and _read(config, "configuration.yaml") == CONFIG
+    assert data.store.pending[0]["diff"]["reviewed_actions"] == [key_name]
+    _write(config, "configuration.yaml", CONFIG + block)
+    _, outcome, _ = await _set(hass, _key(), _data(), content=CONFIG, expected_hash=_hash(config),
+                               remove_keys=[key_name])
+    assert outcome == "allowed" and _read(config, "configuration.yaml") == CONFIG
+
+
+async def test_a_reviewed_action_in_any_included_file_waits_for_a_person(hass, config):
+    data = _data()
+    new = TEMPLATES + "- button:\n    - name: Wipe\n      press:\n        - action: shell_command.wipe\n"
+    _, outcome, _ = await _set(hass, _key(), data, file="templates.yaml", content=new,
+                               expected_hash=_hash(config, "templates.yaml"))
+    assert outcome == "pending_approval" and data.store.pending[0]["diff"]["reviewed_actions"] == ["shell_command.wipe"]
+
+
+async def test_a_scene_needs_write_scope_on_every_member_and_physical_control_for_a_lock(hass, authored):
+    lock_scene = "- name: Open\n  entities:\n    lock.front_door: unlocked\n"
+    ghost_scene = "- name: Ghost\n  entities:\n    light.hallway: 'on'\n"
+    for content in (lock_scene, ghost_scene):
+        _, outcome, _ = await _set(hass, _grant(cap_scene_write="allow"), _data(), file="scenes.yaml",
+                                   content=content, expected_hash=_hash(authored, "scenes.yaml"))
+        assert outcome == "denied" and _read(authored, "scenes.yaml") == "[]\n"
+    _, outcome, _ = await _set(hass, _grant(cap_scene_write="allow", cap_physical_control="allow"), _data(),
+                               file="scenes.yaml", content=lock_scene, expected_hash=_hash(authored, "scenes.yaml"))
+    assert outcome == "allowed" and _read(authored, "scenes.yaml") == lock_scene
+
+
+async def test_a_scene_outside_the_key_scope_cannot_be_removed_or_replaced(hass, authored):
+    hass.states.async_set("switch.pump", "off")
+    _write(authored, "scenes.yaml", "- name: Pump\n  entities:\n    switch.pump: 'on'\n")
+    _, outcome, _ = await _set(hass, _grant(cap_scene_write="allow"), _data(), file="scenes.yaml", content="[]\n",
+                               expected_hash=_hash(authored, "scenes.yaml"), remove_entries=1)
+    assert outcome == "denied" and "switch.pump" in _read(authored, "scenes.yaml")
+
+
+@pytest.mark.parametrize("include", ["!include ../outside.yaml", "!include secrets.yaml", "!include loop.yaml"])
+async def test_an_include_that_cannot_be_read_is_refused(hass, authored, include):
+    _write(authored, "secrets.yaml", "pw: x\n")
+    _write(authored, "loop.yaml", "- !include loop.yaml\n")
+    new = _read(authored, "configuration.yaml") + f"automation extra: {include}\n"
+    content, outcome, _ = await _set(hass, _key(cap_automation_write="allow"), _data(), content=new,
+                                     expected_hash=_hash(authored))
+    assert outcome == "invalid_request" and "cannot read" in _text(content)
+
+
+async def test_a_recovery_restore_meets_the_authoring_checks(hass, authored):
+    data, key = _data(), _key(cap_automation_write="allow")
+    content, outcome, _ = await _set(hass, key, data, file="automations.yaml", content=UNLOCK,
+                                     expected_hash=_hash(authored, "automations.yaml"))
+    assert outcome == "allowed"
+    rid = json.loads(_text(content))["recovery_id"]
+    _write(authored, "automations.yaml", "[]\n")
+    key.cap_automation_write = "deny"
+    _, outcome = await _receipt(hass, key, data, rid, side="source")
+    assert outcome == "denied" and _read(authored, "automations.yaml") == "[]\n"
+
+    key.cap_automation_write = "confirm"
+    receipt, outcome = await _receipt(hass, key, data, rid, side="source")
+    assert outcome == "allowed"
+    bound = {"recovery_id": rid, "side": "source", "snapshot_digest": receipt["snapshot_digest"],
+             "target_fingerprint": receipt["target_fingerprint"]}
+    _, outcome, _ = await _call_tool("restore_configuration", bound, key, hass, data)
+    assert outcome == "pending_approval" and _read(authored, "automations.yaml") == "[]\n"
+    key.cap_automation_write = "deny"
+    _, outcome, _ = await async_execute_approved_tool("restore_configuration", _args(data.store.pending[-1]), key, hass, data)
+    assert outcome == "denied" and _read(authored, "automations.yaml") == "[]\n"
+    key.cap_automation_write = "allow"
+    _, outcome, _ = await async_execute_approved_tool("restore_configuration", _args(data.store.pending[-1]), key, hass, data)
+    assert outcome == "allowed" and _read(authored, "automations.yaml") == UNLOCK
+
+
+async def test_an_administrator_restore_skips_the_authoring_checks(hass, authored):
+    data = _data()
+    _write(authored, "automations.yaml", UNLOCK)
+    await _set(hass, _key(cap_automation_write="allow"), data, file="automations.yaml", content=LIGHT,
+               expected_hash=_hash(authored, "automations.yaml"))
+    (version,) = data.versions.list_for("yaml_config", "automations.yaml")
+    _, outcome, _ = await async_restore_version(version, "admin", hass, data, side="before")
+    assert outcome == "allowed" and _read(authored, "automations.yaml") == UNLOCK
+
+
+def test_the_write_reach_names_changed_keys_with_includes_expanded(tmp_path):
+    config = str(tmp_path)
+    _write(config, "configuration.yaml", "automation: !include a.yaml\nlogger:\n")
+    _write(config, "a.yaml", "- id: one\n")
+    _write(config, "b.yaml", "- id: two\n")
+    reach = yaml_mounts.write_reach(config, str(tmp_path / "configuration.yaml"), "configuration.yaml",
+                                    "automation: !include a.yaml\nlogger:\n", "automation: !include b.yaml\nlogger:\n")
+    assert reach.keys == {"automation"} and not reach.unreadable
+    assert reach.before["automation"] == [[{"id": "one"}]] and reach.after["automation"] == [[{"id": "two"}]]
+    reach = yaml_mounts.write_reach(config, str(tmp_path / "a.yaml"), "a.yaml", "- id: one\n", "- id: three\n")
+    assert reach.keys == {"automation"} and reach.after["automation"] == [[{"id": "three"}]]
+    assert yaml_mounts.write_reach(config, str(tmp_path / "a.yaml"), "a.yaml", "- id: one\n", "- id: one\n").keys == set()
 
 
 # ---------------------------------------------------------------------------

@@ -4,8 +4,9 @@ Both go through the ESPHome Device Builder, which keeps every version in its own
 write is devices/update_config with the text Phoenix read as `expected`, so the Builder writes
 only while the file still holds it, and a delete is devices/archive, which the operator can undo
 with Unarchive. Without the Builder nothing is written. The file jail, every owner's write scope,
-expected_hash over the masked view, the binding to the reviewed file and the credential splice
-run before any approval and again in the executor. A write is kept in Changes as esphome_yaml.
+expected_hash over the masked view, the binding to the reviewed file, the credential splice and
+the write scope of every device the new text names run before any approval and again in the
+executor. A write is kept in Changes as esphome_yaml.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from ..const import CAP_DENY, MAX_FILE_BYTES
 from ..data import PhoenixData
 from ..esphome_builder import BuilderAuthRequired, BuilderCommandError, BuilderError
 from ..esphome_constants import ESPHOME_BUILDER_REQUEST_TIMEOUT_SECONDS
-from ..esphome_yaml import redact_esphome_text
+from ..esphome_yaml import DeclaredDevice, declared_device, redact_esphome_text
 from ..helpers import content_hash
 from ..request_authority import check_request_authority, write_boundary
 from ..tool_common import (
@@ -38,6 +39,7 @@ from ..tool_contracts import handler_arguments
 from ..tools import esphome as esphome_tools
 from ..tools.esphome import _ESPHOME_BUILDER_ABSENT, _ESPHOME_NOT_FOUND, _ESPHOME_PATH_REFUSED
 from ..yaml_includes import YamlParseError
+from .esphome_draft import esphome_after_in_scope
 from .esphome_splice import EsphomeWriteRefused, esphome_shown_file, esphome_splice_text
 from .tool_defs import CAP_ESPHOME_WRITE, DELETE_ESPHOME_YAML, SET_ESPHOME_YAML
 
@@ -76,7 +78,8 @@ class EsphomePrepared(NamedTuple):
     """A device file as read for a write: its text, the hash of its masked view, and what to write.
 
     `refusal` says why the content cannot be written over this file; it is reported after the
-    hash, so a file changed since the agent read it is reported as that.
+    hash, so a file changed since the agent read it is reported as that. `declared` is what the
+    text to write states about its device, None when it states nothing a file can be matched by.
     """
 
     before: str
@@ -85,6 +88,7 @@ class EsphomePrepared(NamedTuple):
     masked_before: str
     masked_after: str | None
     refusal: str | None = None
+    declared: DeclaredDevice | None = None
 
 
 def esphome_write_denied(access_key: AccessKeyRecord) -> bool:
@@ -137,9 +141,10 @@ def esphome_read_device_file(
         return esphome_refused_read(f"The file would exceed the maximum file size of {MAX_FILE_BYTES} bytes.")
     try:
         masked_after = redact_esphome_text(final, secret_values, packages)[0]
-    except YamlParseError:
+        declared = declared_device(final)
+    except (YamlParseError, RecursionError):
         return esphome_refused_read("The content does not parse once the masked values are restored.")
-    return EsphomePrepared(before, shown_hash, final, masked_before, masked_after)
+    return EsphomePrepared(before, shown_hash, final, masked_before, masked_after, declared=declared)
 
 
 def esphome_read_back(hass: HomeAssistant, path: str, rel: str, view: Any) -> tuple[str | None, str | None]:
@@ -181,9 +186,15 @@ def _esphome_expected_conflict(args: dict, prepared: EsphomePrepared, rel: str) 
     return _esphome_refused(_ESPHOME_STALE, rel)
 
 
-def _esphome_owner_preview(hass: HomeAssistant, rel: str) -> tuple[str | None, list[str]]:
-    """The file's sole adopted device name, and every entity of every owner (an admin-only list)."""
-    entries = esphome_tools._esphome_entries_for_file(hass, rel)
+def _esphome_owner_preview(
+    hass: HomeAssistant, rel: str, declared: DeclaredDevice | None = None,
+) -> tuple[str | None, list[str]]:
+    """The file's sole adopted device name, and every entity of every owner (an admin-only list).
+
+    ``declared`` adds the devices a text to write names, so a change that points the file at another
+    device shows that device too.
+    """
+    entries = esphome_tools._esphome_entries_for_file(hass, rel, declared)
     device = getattr(getattr(getattr(entries[0], "runtime_data", None), "device_info", None), "name", None) \
         if len(entries) == 1 else None
     registry = er.async_get(hass)
@@ -193,7 +204,7 @@ def _esphome_owner_preview(hass: HomeAssistant, rel: str) -> tuple[str | None, l
 
 def _esphome_set_diff(hass: HomeAssistant, rel: str, prepared: EsphomePrepared) -> dict:
     """The approval diff of a device file write, as written: only the administrator reviews it."""
-    device, entities = _esphome_owner_preview(hass, rel)
+    device, entities = _esphome_owner_preview(hass, rel, prepared.declared)
     summary = (_summary("esphome_yaml.set.device", file=rel, device=device, count=len(entities))
                if device else _summary("esphome_yaml.set", file=rel))
     return {
@@ -213,7 +224,11 @@ async def _esphome_prepare(
     hass: HomeAssistant, access_key: AccessKeyRecord, args: dict, tool: str, *, content: str | None,
     restoring: bool = False,
 ) -> tuple[Result | None, str, str, EsphomePrepared | None]:
-    """(refusal, path, rel, prepared): the jail, every owner's write scope, the read and the splice."""
+    """(refusal, path, rel, prepared): the jail, every owner's write scope, the read and the splice.
+
+    With content, every device the text to write names must be in write scope as well, so a file
+    cannot be pointed at a device the key cannot write; that refusal reads as a missing file.
+    """
     refusal, path, rel = await esphome_tools._esphome_file_precheck(hass, access_key, args, tool, write=True)
     if refusal is not None:
         return refusal, path, rel, None
@@ -223,6 +238,9 @@ async def _esphome_prepare(
     if isinstance(prepared, str):
         outcome = "not_found" if prepared == _ESPHOME_NOT_FOUND else "invalid_request"
         return (_tool_refused_before_write(prepared), outcome, f"esphome:{rel}"), path, rel, None
+    if prepared.final is not None and not await esphome_after_in_scope(
+            hass, access_key, rel, prepared.before, prepared.final, prepared.declared):
+        return (_tool_error(_ESPHOME_NOT_FOUND), "denied", f"esphome:{rel}"), path, rel, None
     return None, path, rel, prepared
 
 

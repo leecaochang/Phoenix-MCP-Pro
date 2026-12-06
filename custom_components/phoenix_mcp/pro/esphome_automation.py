@@ -278,7 +278,7 @@ async def _esphome_automation_refusal(
 def _esphome_automation_diff(hass: HomeAssistant, plan: EsphomeAutomationPlan, location: dict, key: str) -> dict:
     """The approval diff of an automation change, as written: only the administrator reviews it."""
     rel = plan.rel
-    device, entities = _esphome_owner_preview(hass, rel)
+    device, entities = _esphome_owner_preview(hass, rel, plan.checked.declared)
     label = esphome_location_label(location)
     summary = (_summary(f"{key}.device", file=rel, automation=label, device=device, count=len(entities))
                if device else _summary(key, file=rel, automation=label))

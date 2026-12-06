@@ -2,8 +2,10 @@
 
 A write target passes get_yaml_config's read jail and, unless it is configuration.yaml, the mount
 scan (yaml_mounts). The protected-subtree diff, the removal declarations, expected_hash and the
-binding to the reviewed content run before any approval and again in the executor. Every write is
-a configuration recovery transaction (files.apply_file) and is kept in Changes as yaml_config.
+binding to the reviewed content run before any approval and again in the executor. A write that
+changes automations, scripts, scenes or host commands also meets the checks of the core's own
+authoring tools (authoring_checks). Every write is a configuration recovery transaction
+(files.apply_file) and is kept in Changes as yaml_config.
 """
 
 from __future__ import annotations
@@ -17,7 +19,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util.file import write_utf8_file_atomic
 
 from ..access_key_store import AccessKeyRecord
-from ..capability import effective_cap
+from ..authoring_validation import async_template_refusal
+from ..capability import effective_cap, reviewed_actions, strictest_capability
 from ..catalog_text import diff_summary_fields as _summary
 from ..catalog_text import version_summary_fields
 from ..config_recovery import ConfigurationRecoveryError
@@ -26,20 +29,21 @@ from ..data import PhoenixData
 from ..esphome_yaml import mask_yaml_text
 from ..request_authority import write_boundary
 from ..tool_common import (
-    _CAP_FORBIDDEN_MESSAGE, _bind_reviewed, _gate, _record_version, _restore_ctx, _reviewed_conflict,
-    _tool_error, _tool_refused_before_write, _tool_success, _truncate, _version_content_payload,
-    redaction_sentinel_path,
+    _CAP_FORBIDDEN_MESSAGE, _bind_reviewed, _gate, _noting_reviewed_actions, _record_version, _restore_ctx,
+    _reviewed_conflict, _tool_error, _tool_refused_before_write, _tool_success, _truncate,
+    _version_content_payload, redaction_sentinel_path,
 )
 from ..tool_contracts import handler_arguments
 from ..tool_input import nested_argument_error, str_list_arg
+from ..tools.authoring import _scene_gate_capability, _unowned_scene_members, _unwritable_scene_members
 from ..tools.config_files import _file_change_hash, _resolve_yaml_read_path
 from ..yaml_includes import CONFIGURATION_YAML, YAML_READ_ERRORS, YamlParseError
 from . import yaml_patch
 from .files import _read, apply_file, file_snapshot
 from .tool_defs import CAP_YAML_WRITE, PATCH_YAML_CONFIG, SET_YAML_CONFIG
 from .yaml_mounts import (
-    declared_entry_removals, mount_refusal, patch_declared_removals, protected_refusal, removal_refusal,
-    removed_list_entries, removed_top_level_keys,
+    AUTHORED_KEYS, REVIEWED_KEYS, WriteReach, declared_entry_removals, mount_refusal, patch_declared_removals,
+    protected_refusal, removal_refusal, removed_list_entries, removed_top_level_keys, write_reach,
 )
 
 SNAPSHOT_TYPE = "yaml_file"
@@ -159,6 +163,76 @@ def _result(body: dict, rel: str) -> tuple[dict, str, str]:
 
 
 # ---------------------------------------------------------------------------
+# Authoring checks: what create_automation, create_script and create_scene would require
+# ---------------------------------------------------------------------------
+
+_UNREADABLE_REACH = (
+    "Refused: this change loads configuration from a file Phoenix MCP cannot read (outside the configuration "
+    "directory, a secrets file, unreadable, or included too deeply), so the checks the automation, script and "
+    "scene tools apply cannot judge it." + _NOT_OVERRIDABLE
+)
+_SCENE_OUT_OF_SCOPE = "This change replaces or removes a scene that controls entities outside your write scope."
+
+
+def _scenes(values: list[Any]) -> list[dict]:
+    """Every scene configuration in a key's values: a list of scenes, or one scene per included file."""
+    return [item for value in values for item in (value if isinstance(value, list) else [value])
+            if isinstance(item, dict)]
+
+
+async def _reach(hass: HomeAssistant, target: str, rel: str, before: str | None, after: str) -> WriteReach:
+    return await hass.async_add_executor_job(write_reach, hass.config.config_dir, target, rel, before, after)
+
+
+def _reach_refusal(
+    reach: WriteReach, access_key: AccessKeyRecord, hass: HomeAssistant, tool: str,
+) -> tuple[Refusal | None, list[str]]:
+    """(refusal, capabilities the write needs) as the authoring tools judge the keys it changes.
+
+    A scene the write adds or changes needs every member writable and, for a physical member,
+    cap_physical_control; a scene it replaces or removes must not control an entity outside the
+    key's write scope.
+    """
+    if reach.unreadable:
+        return _refused(_UNREADABLE_REACH, tool), []
+    caps = [AUTHORED_KEYS[key] for key in sorted(reach.keys & AUTHORED_KEYS.keys())]
+    if "scene" in reach.keys:
+        before, after = _scenes(reach.before.get("scene", [])), _scenes(reach.after.get("scene", []))
+        for scene in (scene for scene in after if scene not in before):
+            if bad := _unwritable_scene_members(scene, access_key, hass):
+                message = "Scene references entities this access key cannot write: " + ", ".join(bad)
+                return (_tool_error(message), "denied", tool), []
+            caps.append(_scene_gate_capability(scene, access_key, hass))
+        if any(_unowned_scene_members(scene, access_key, hass) for scene in before if scene not in after):
+            return (_tool_error(_SCENE_OUT_OF_SCOPE), "denied", tool), []
+    if any(effective_cap(access_key, cap) == CAP_DENY for cap in caps):
+        return (_tool_error(_CAP_FORBIDDEN_MESSAGE), "denied", tool), []
+    return None, caps
+
+
+async def authoring_checks(
+    reach: WriteReach, access_key: AccessKeyRecord, hass: HomeAssistant, data: PhoenixData, tool: str,
+) -> tuple[Refusal | None, str, list[str]]:
+    """(refusal, capability that gates the write, what sends it to a person) for a YAML write.
+
+    The authoring tools' capability and scope checks, their template check for automations and
+    scripts, and a person's review for a reviewed action the write adds or a host-command key it
+    sets, whatever the capability's mode.
+    """
+    refusal, caps = _reach_refusal(reach, access_key, hass, tool)
+    if refusal is not None:
+        return refusal, CAP_YAML_WRITE, []
+    for key in ("automation", "script"):
+        if key in reach.keys and (message := await async_template_refusal(
+                reach.after.get(key), hass, data, reach.before.get(key))):
+            return (_tool_error(message), "invalid_request", tool), CAP_YAML_WRITE, []
+    actions = sorted(reviewed_actions(dict(reach.after)) - reviewed_actions(dict(reach.before)))
+    actions += sorted(key for key in reach.keys & REVIEWED_KEYS
+                      if any(value not in (None, {}, []) for value in reach.after.get(key, [])))
+    return None, strictest_capability(access_key, CAP_YAML_WRITE, *caps) or CAP_YAML_WRITE, actions
+
+
+# ---------------------------------------------------------------------------
 # set_yaml_config
 # ---------------------------------------------------------------------------
 
@@ -219,7 +293,7 @@ async def _tool_set_yaml_config(
         return _tool_error(error), "invalid_request", tool
     if refusal := _content_refusal(args, tool, restoring=False):
         return refusal
-    refusal, _target, rel, current = await _locate_yaml_target(hass, args.get("file"), tool)
+    refusal, target, rel, current = await _locate_yaml_target(hass, args.get("file"), tool)
     if refusal is not None:
         return refusal
     if message := await hass.async_add_executor_job(lambda: _set_checks(current, args, restoring=False)):
@@ -228,14 +302,19 @@ async def _tool_set_yaml_config(
         return stale
     if refusal := _snapshot_refusal(rel, (current, args["content"]), tool):
         return refusal
+    reach = await _reach(hass, target, rel, current, args["content"])
+    refusal, gate_cap, actions = await authoring_checks(reach, access_key, hass, data, tool)
+    if refusal is not None:
+        return refusal
     args = _bind_reviewed(args, current)
     content: str = args["content"]
 
     async def diff() -> dict:
         return await hass.async_add_executor_job(_set_diff, rel, current, content)
 
-    blocked = await _gate(CAP_YAML_WRITE, access_key, hass, data, tool_name=tool, args=args,
-                          request_id=request_id, client_ip=client_ip, diff=diff)
+    blocked = await _gate(gate_cap, access_key, hass, data, tool_name=tool, args=args,
+                          request_id=request_id, client_ip=client_ip,
+                          diff=_noting_reviewed_actions(diff, actions), review=bool(actions))
     if blocked is not None:
         return blocked
     return await _execute_set_yaml_config(args, access_key, hass, data)
@@ -245,10 +324,10 @@ async def _tool_set_yaml_config(
 async def _execute_set_yaml_config(
     args: dict, access_key: AccessKeyRecord, hass: HomeAssistant, data: PhoenixData,
 ) -> tuple[dict, str, str]:
-    """Recheck placement, content and the reviewed file, write in a recovery transaction, keep the version.
+    """Recheck placement, content, authoring scope and the reviewed file, write in a recovery transaction, keep the version.
 
-    Under an administrator's restore, expected_hash, the removal declarations and the placeholder
-    refusal do not apply; placement and protected keys still do.
+    Under an administrator's restore, expected_hash, the removal declarations, the authoring
+    checks and the placeholder refusal do not apply; placement and protected keys still do.
     """
     tool = SET_YAML_CONFIG
     if effective_cap(access_key, CAP_YAML_WRITE) == CAP_DENY:
@@ -264,6 +343,9 @@ async def _execute_set_yaml_config(
         return stale
     if message := await hass.async_add_executor_job(lambda: _set_checks(before, args, restoring=restoring)):
         return _refused(message, tool)
+    if not restoring and (refusal := _reach_refusal(await _reach(hass, target, rel, before, content),
+                                                    access_key, hass, tool)[0]):
+        return refusal
     result = await apply_file(hass, data, access_key, target, rel, before, content, tool,
                               snapshot_type=SNAPSHOT_TYPE, writer=_write_text)
     if result[1] != "allowed":
@@ -363,7 +445,7 @@ async def _tool_patch_yaml_config(
     flat, flat_error = _flatten(args) if not error else ({}, None)
     if error or flat_error:
         return _tool_error(str(error or flat_error)), "invalid_request", tool
-    refusal, _target, rel, current = await _locate_yaml_target(hass, args.get("file"), tool)
+    refusal, target, rel, current = await _locate_yaml_target(hass, args.get("file"), tool)
     if refusal is not None:
         return refusal
     prepared = await hass.async_add_executor_job(_prepare_patch, current, flat)
@@ -373,13 +455,18 @@ async def _tool_patch_yaml_config(
         return stale
     if refusal := _snapshot_refusal(rel, (current, prepared.text), tool):
         return refusal
+    reach = await _reach(hass, target, rel, current, prepared.text)
+    refusal, gate_cap, actions = await authoring_checks(reach, access_key, hass, data, tool)
+    if refusal is not None:
+        return refusal
     args = _bind_reviewed(args, current)
 
     async def diff() -> dict:
         return await hass.async_add_executor_job(_patch_diff, rel, flat, prepared.before)
 
-    blocked = await _gate(CAP_YAML_WRITE, access_key, hass, data, tool_name=tool, args=args,
-                          request_id=request_id, client_ip=client_ip, diff=diff)
+    blocked = await _gate(gate_cap, access_key, hass, data, tool_name=tool, args=args,
+                          request_id=request_id, client_ip=client_ip,
+                          diff=_noting_reviewed_actions(diff, actions), review=bool(actions))
     if blocked is not None:
         return blocked
     return await _execute_patch_yaml_config(args, access_key, hass, data)
@@ -389,7 +476,7 @@ async def _tool_patch_yaml_config(
 async def _execute_patch_yaml_config(
     args: dict, access_key: AccessKeyRecord, hass: HomeAssistant, data: PhoenixData,
 ) -> tuple[dict, str, str]:
-    """Recheck the reviewed file, re-splice against it, write in a recovery transaction, keep the version."""
+    """Recheck the reviewed file and authoring scope, re-splice, write in a recovery transaction, keep the version."""
     tool = PATCH_YAML_CONFIG
     if effective_cap(access_key, CAP_YAML_WRITE) == CAP_DENY:
         return _tool_error(_CAP_FORBIDDEN_MESSAGE), "denied", tool
@@ -405,6 +492,8 @@ async def _execute_patch_yaml_config(
     if isinstance(prepared, str):
         return _refused(prepared, tool)
     content = prepared.text
+    if refusal := _reach_refusal(await _reach(hass, target, rel, before, content), access_key, hass, tool)[0]:
+        return refusal
     result = await apply_file(hass, data, access_key, target, rel, before, content, tool,
                               snapshot_type=SNAPSHOT_TYPE, writer=_write_text)
     if result[1] != "allowed":

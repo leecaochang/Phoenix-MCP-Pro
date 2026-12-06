@@ -20,6 +20,10 @@ from .pro.tool_defs import (
 
 _NEEDS_BUILDER = "needs a running Device Builder; Pro's own tests approve it against a fake one"
 _DEVICE_FILE = "an ESPHome device file; the device runs its old firmware until an install, which MESA judges"
+_YAML_CONFIG = (
+    "configuration text, actuating nothing until it runs; an automation, script, scene or host command "
+    "it changes meets the authoring tools' capability, scope and review checks, which apply no MESA either"
+)
 
 EDITION_SPEC = EditionSpec(
     name=EDITION_PRO,
@@ -55,8 +59,8 @@ EDITION_SPEC = EditionSpec(
     },
     mesa_exempt_tools={
         WRITE_FILE: "a text file under www/, themes/ or custom_templates/; it actuates nothing",
-        SET_YAML_CONFIG: "configuration.yaml or a file it includes; it actuates nothing",
-        PATCH_YAML_CONFIG: "configuration.yaml or a file it includes; it actuates nothing",
+        SET_YAML_CONFIG: _YAML_CONFIG,
+        PATCH_YAML_CONFIG: _YAML_CONFIG,
         SET_ESPHOME_YAML: _DEVICE_FILE,
         ADD_ESPHOME_COMPONENT: _DEVICE_FILE,
         SET_ESPHOME_AUTOMATION: _DEVICE_FILE,

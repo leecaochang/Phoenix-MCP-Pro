@@ -4,7 +4,7 @@
 
 Phoenix MCP Pro to [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) bez ograniczeń Katalogu społeczności Home Assistant. To ta sama integracja, zbudowana z tego samego kodu, z tymi samymi kluczami dostępu, uprawnieniami, regułami MESA i zatwierdzeniami. Pro dodaje narzędzia, na które Katalog społeczności nie pozwala, na przykład edycję YAML i plików.
 
-Każde narzędzie Pro jest chronione własną możliwością, która dla każdego klucza dostępu i każdej persony ma ustawienie Odmów, dopóki go nie zmienisz.
+Każde narzędzie Pro jest chronione własną możliwością. Ma ona ustawienie Odmów, dopóki go nie zmienisz, z wyjątkiem klucza, którego persona ją obejmuje: tam zaczyna od Potwierdź.
 
 ## Co dodaje Pro
 
@@ -21,12 +21,12 @@ Każde narzędzie Pro jest chronione własną możliwością, która dla każdeg
 Pro zastępuje wydanie z Katalogu społeczności; obu nie można zainstalować jednocześnie. Twoje klucze dostępu, ustawienia i historia zostają zachowane, ponieważ Home Assistant przechowuje je oddzielnie od plików integracji.
 
 1. W Katalogu społeczności otwórz Phoenix MCP i odinstaluj go. Nie usuwaj integracji Phoenix MCP w Ustawienia > Urządzenia i usługi.
-2. W Katalogu społeczności dodaj `https://github.com/leecaochang/Phoenix-MCP-Pro` jako niestandardowe repozytorium typu Integracja.
+2. W Katalogu społeczności otwórz **Dodaj z linku**, wpisz `https://github.com/leecaochang/Phoenix-MCP-Pro` w polu **Link do GitHub** i wybierz **Utwórz**. Jeśli Katalog społeczności zapyta o typ, wybierz **Integracja**. Dodanie wymaga połączenia z GitHubem, o które Home Assistant prosi po wybraniu **Utwórz**.
 3. Zainstaluj Phoenix MCP Pro, a następnie uruchom ponownie Home Assistant.
 
 Ustawienia > Ogólne > Informacje w panelu Phoenix pokazuje, które wydanie działa. Jeśli zainstalujesz Pro bez wcześniejszego odinstalowania Phoenix MCP, Pro zgłosi naprawę w Home Assistant: Katalog społeczności nadal wyświetla wydanie z Katalogu społeczności, więc jego następna aktualizacja zastąpiłaby Pro.
 
-Aby wrócić, odinstaluj Phoenix MCP Pro w Katalogu społeczności i ponownie zainstaluj Phoenix MCP. Nadane możliwości Pro zostaną cofnięte, więc po powrocie do Pro mają ustawienie Odmów.
+Aby wrócić, odinstaluj Phoenix MCP Pro w Katalogu społeczności i ponownie zainstaluj Phoenix MCP. Nadane możliwości Pro zostaną cofnięte. Po powrocie do Pro klucze, które nadal używają persony obejmującej te możliwości, odzyskują je z ustawieniem Potwierdź, a pozostałe mają ustawienie Odmów.
 
 ## Wersje
 

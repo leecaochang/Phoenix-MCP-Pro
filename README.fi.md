@@ -4,7 +4,7 @@
 
 Phoenix MCP Pro on [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) ilman Home Assistant -järjestelmän Markkinapaikan rajoituksia. Se on sama integraatio, joka on koottu samasta koodista, ja siinä ovat samat käyttöavaimet, käyttöoikeudet, MESA-säännöt ja hyväksynnät. Pro lisää työkalut, joita Markkinapaikka ei salli, kuten YAML:n ja tiedostojen muokkaamisen.
 
-Jokainen Pro-työkalu on oman ominaisuutensa takana, ja ominaisuus on Kiellä-tilassa jokaisella käyttöavaimella ja jokaisella personalla, kunnes muutat sen.
+Jokainen Pro-työkalu on oman ominaisuutensa takana. Ominaisuus on Kiellä-tilassa, kunnes muutat sen, paitsi avaimella, jonka persona sisältää sen: siinä se alkaa Vahvista-tilasta.
 
 ## Mitä Pro lisää
 
@@ -21,12 +21,12 @@ Jokainen Pro-työkalu on oman ominaisuutensa takana, ja ominaisuus on Kiellä-ti
 Pro korvaa Markkinapaikan painoksen; niitä ei voi asentaa rinnakkain. Käyttöavaimesi, asetuksesi ja historiasi säilyvät, koska Home Assistant tallentaa ne erillään integraation tiedostoista.
 
 1. Avaa Phoenix MCP Markkinapaikassa ja poista sen asennus. Älä poista Phoenix MCP -integraatiota kohdasta Asetukset > Laitteet ja palvelut.
-2. Lisää Markkinapaikassa `https://github.com/leecaochang/Phoenix-MCP-Pro` mukautetuksi repositorioksi, jonka tyyppi on Integraatio.
+2. Avaa Markkinapaikassa **Lisää linkistä**, kirjoita `https://github.com/leecaochang/Phoenix-MCP-Pro` kohtaan **GitHub-linkki** ja valitse **Lisää**. Jos Markkinapaikka kysyy tyyppiä, valitse **Integraatio**. Lisääminen vaatii GitHub-yhteyden, jota Home Assistant pyytää, kun valitset **Lisää**.
 3. Asenna Phoenix MCP Pro ja käynnistä sitten Home Assistant uudelleen.
 
 Phoenix-paneelin kohta Asetukset > Yleiset > Tietoja näyttää, mikä painos on käytössä. Jos asennat Pron poistamatta ensin Phoenix MCP:n asennusta, Pro luo korjauksen Home Assistant -järjestelmään: Markkinapaikka listaa yhä Markkinapaikan painoksen, joten sen seuraava päivitys korvaisi Pron.
 
-Palataksesi takaisin poista Phoenix MCP Pro -integraation asennus Markkinapaikassa ja asenna Phoenix MCP uudelleen. Pron ominaisuuksien myönnöt poistetaan, joten ne ovat Kiellä-tilassa, jos palaat Prohon.
+Palataksesi takaisin poista Phoenix MCP Pro -integraation asennus Markkinapaikassa ja asenna Phoenix MCP uudelleen. Pron ominaisuuksien myönnöt poistetaan. Jos palaat Prohon, avaimet, jotka käyttävät yhä ne sisältävää personaa, saavat ne takaisin Vahvista-tilassa, ja muut ovat Kiellä-tilassa.
 
 ## Versiot
 

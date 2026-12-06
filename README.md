@@ -4,7 +4,7 @@
 
 Phoenix MCP Pro is [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) without the limits of Home Assistant's Marketplace. It is the same integration, built from the same code, with the same access keys, permissions, MESA rules, and approvals. Pro adds the tools the Marketplace doesn't allow, such as editing YAML and files.
 
-Every Pro tool sits behind its own capability, which is Deny for every access key and every persona until you change it.
+Every Pro tool sits behind its own capability. It is Deny until you change it, except on a key whose persona includes it, where it starts at Confirm.
 
 ## What Pro adds
 
@@ -21,12 +21,12 @@ Every Pro tool sits behind its own capability, which is Deny for every access ke
 Pro replaces the Marketplace edition; the two can't be installed side by side. Your access keys, settings, and history are kept, because Home Assistant stores them separately from the integration's files.
 
 1. In the Marketplace, open Phoenix MCP and uninstall it. Don't delete the Phoenix MCP integration under Settings > Devices & services.
-2. In the Marketplace, add `https://github.com/leecaochang/Phoenix-MCP-Pro` as a custom repository of the Integration type.
+2. In the Marketplace, open **Add from link**, enter `https://github.com/leecaochang/Phoenix-MCP-Pro` as the **GitHub link**, and select **Add**. If the Marketplace asks for the type, choose **Integration**. Adding needs a GitHub connection, which Home Assistant asks for when you select **Add**.
 3. Install Phoenix MCP Pro, then restart Home Assistant.
 
 Settings > General > About in the Phoenix panel shows which edition is running. If you install Pro without uninstalling Phoenix MCP first, Pro raises a repair in Home Assistant: the Marketplace still lists the Marketplace edition, so its next update would replace Pro.
 
-To go back, uninstall Phoenix MCP Pro in the Marketplace and install Phoenix MCP again. Grants of Pro's capabilities are dropped, so they start at Deny if you return to Pro.
+To go back, uninstall Phoenix MCP Pro in the Marketplace and install Phoenix MCP again. Grants of Pro's capabilities are dropped. If you return to Pro, keys still on a persona that includes them get them back at Confirm, and the rest start at Deny.
 
 ## Versions
 

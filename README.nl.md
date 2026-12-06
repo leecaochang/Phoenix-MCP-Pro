@@ -4,7 +4,7 @@
 
 Phoenix MCP Pro is [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) zonder de beperkingen van de Marktplaats van Home Assistant. Het is dezelfde integratie, gebouwd uit dezelfde code, met dezelfde toegangssleutels, machtigingen, MESA-regels en goedkeuringen. Pro voegt de tools toe die de Marktplaats niet toestaat, zoals het bewerken van YAML en bestanden.
 
-Elke Pro-tool zit achter een eigen mogelijkheid, die voor elke toegangssleutel en elke persona op Weigeren staat totdat je die wijzigt.
+Elke Pro-tool zit achter een eigen mogelijkheid. Die staat op Weigeren totdat je die wijzigt, behalve bij een sleutel waarvan de persona haar bevat: daar begint ze op Bevestigen.
 
 ## Wat Pro toevoegt
 
@@ -21,12 +21,12 @@ Elke Pro-tool zit achter een eigen mogelijkheid, die voor elke toegangssleutel e
 Pro vervangt de Marktplaats-editie; de twee kunnen niet naast elkaar worden geïnstalleerd. Je toegangssleutels, instellingen en geschiedenis blijven behouden, omdat Home Assistant ze los van de bestanden van de integratie opslaat.
 
 1. Open Phoenix MCP in de Marktplaats en de-installeer het. Verwijder de integratie Phoenix MCP onder Instellingen > Apparaten en services niet.
-2. Voeg in de Marktplaats `https://github.com/leecaochang/Phoenix-MCP-Pro` toe als aangepaste repository van het type Integratie.
+2. Open in de Marktplaats **Via link toevoegen**, vul `https://github.com/leecaochang/Phoenix-MCP-Pro` in als **GitHub-link** en selecteer **Toevoegen**. Als de Marktplaats om het type vraagt, kies dan **Integratie**. Toevoegen vereist een GitHub-koppeling, waar Home Assistant om vraagt wanneer je **Toevoegen** selecteert.
 3. Installeer Phoenix MCP Pro en herstart daarna Home Assistant.
 
 Instellingen > Algemeen > Over in het Phoenix-paneel toont welke editie actief is. Als je Pro installeert zonder eerst Phoenix MCP te de-installeren, meldt Pro een reparatie in Home Assistant: de Marktplaats toont nog steeds de Marktplaats-editie, dus de volgende update daarvan zou Pro vervangen.
 
-Om terug te gaan, de-installeer je Phoenix MCP Pro in de Marktplaats en installeer je Phoenix MCP opnieuw. Toekenningen van de mogelijkheden van Pro vervallen, dus ze beginnen op Weigeren als je terugkeert naar Pro.
+Om terug te gaan, de-installeer je Phoenix MCP Pro in de Marktplaats en installeer je Phoenix MCP opnieuw. Toekenningen van de mogelijkheden van Pro vervallen. Als je terugkeert naar Pro, krijgen sleutels die nog een persona gebruiken die ze bevat ze terug op Bevestigen, en de rest begint op Weigeren.
 
 ## Versies
 

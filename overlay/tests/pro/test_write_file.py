@@ -172,6 +172,62 @@ async def test_writing_a_theme_reloads_themes(hass, config):
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("tag", [
+    "!secret db_password", "!env_var HOME", "!include ../secrets.yaml", "!include_dir_named ..", "!vendor_thing x",
+])
+async def test_a_theme_cannot_gain_a_tag_that_reads_the_host(hass, config, tag):
+    with open(os.path.join(config, "secrets.yaml"), "w", encoding="utf-8") as stream:
+        stream.write("db_password: dummy-value\n")
+    content, outcome, _ = await _call(hass, _key(), _data(), path="themes/leak.yaml",
+                                      content=f"leak:\n  primary-color: {tag}\n", expected_hash="")
+    assert outcome == "invalid_request" and tag.split(" ", 1)[0] in _text(content)
+    data = _data()
+    _, outcome, _ = await _call(hass, _key("confirm"), data, path="themes/leak.yaml",
+                                content=f"leak:\n  primary-color: {tag}\n", expected_hash="")
+    assert outcome == "invalid_request" and data.store.pending == []
+    assert _read(os.path.join(config, "themes", "leak.yaml")) is None
+
+
+async def test_a_tag_already_in_a_theme_stays_and_an_alias_is_followed_once(hass, config):
+    path = os.path.join(config, "themes", "kept.yaml")
+    before = "kept:\n  primary-color: !secret brand\n"
+    with open(path, "w", encoding="utf-8") as stream:
+        stream.write(before)
+    after = "kept:\n  primary-color: !secret brand\n  accent: &a blue\n  text: *a\n"
+    _, outcome, _ = await _call(hass, _key(), _data(), path="themes/kept.yaml", content=after,
+                                expected_hash=content_hash(before))
+    assert outcome == "allowed" and _read(path) == after
+
+
+async def test_a_theme_that_does_not_parse_is_refused(hass, config):
+    content, outcome, _ = await _call(hass, _key(), _data(), path="themes/broken.yaml",
+                                      content="broken: [unclosed\n", expected_hash="")
+    assert outcome == "invalid_request" and "does not parse" in _text(content)
+
+
+async def test_a_file_configuration_yaml_loads_cannot_gain_a_host_tag_but_other_text_can(hass, config):
+    with open(os.path.join(config, "configuration.yaml"), "w", encoding="utf-8") as stream:
+        stream.write("frontend:\n  themes: !include www/themes.txt\n")
+    _, outcome, _ = await _call(hass, _key(), _data(), path="www/themes.txt",
+                                content="t:\n  primary-color: !secret db_password\n", expected_hash="")
+    assert outcome == "invalid_request" and _read(os.path.join(config, "www", "themes.txt")) is None
+    script = "if (!secret) { run(); }\n"
+    _, outcome, _ = await _call(hass, _key(), _data(), path="www/app.js", content=script, expected_hash="")
+    assert outcome == "allowed" and _read(os.path.join(config, "www", "app.js")) == script
+
+
+async def test_the_executor_rechecks_host_tags_after_approval(hass, config):
+    data, key = _data(), _key("confirm")
+    _, outcome, _ = await _call(hass, key, data, path="themes/t.yaml", content="t:\n  primary-color: red\n",
+                                expected_hash="")
+    assert outcome == "pending_approval"
+    args = dict(data.store.pending[0]["args"])
+    args["content"] = "t:\n  primary-color: !secret db_password\n"
+    content, outcome, _ = await async_execute_approved_tool("write_file", args, key, hass, data)
+    assert outcome == "invalid_request" and "!secret" in _text(content)
+    assert _read(os.path.join(config, "themes", "t.yaml")) is None
+
+
 async def test_line_endings_survive_write_and_read_back(hass, config):
     windows = "line one\r\nline two\r\n"
     _, outcome, _ = await _call(hass, _key(), _data(), path="custom_templates/macros.jinja", content=windows, expected_hash="")

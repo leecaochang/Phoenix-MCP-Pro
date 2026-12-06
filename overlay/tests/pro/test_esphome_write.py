@@ -479,6 +479,52 @@ async def test_a_self_contained_orphan_follows_the_capability(hass, esphome_dir,
     assert result[1] == "allowed"
 
 
+_RETARGETED = {
+    "name": "esphome:\n  name: rf-blaster1\n",
+    "address": "esphome:\n  name: new-plug\nwifi:\n  use_address: rf-blaster1.local\n",
+}
+
+
+@pytest.mark.parametrize("content", list(_RETARGETED.values()), ids=list(_RETARGETED))
+async def test_a_file_cannot_be_pointed_at_a_device_outside_the_write_scope(hass, esphome_dir, esphome_entries, content):
+    _device(hass, esphome_entries)
+    orphan = "esphome:\n  name: new-plug\n"
+    _write(esphome_dir / "new-plug.yaml", orphan)
+    outside, builder = _key(tree=PermissionTree(domains={"light": PermissionNode(state="GREEN")})), Builder(esphome_dir)
+    result = await _set(hass, outside, _data(), builder, file="new-plug.yaml", content=content)
+    missing = await _run("set_esphome_yaml", {"file": FILE, "content": "a: 1\n", "expected_hash": "x"},
+                         outside, hass, _data(), Builder(esphome_dir))
+    assert result[1] == "denied" and _text(result[0]) == _text(missing[0])
+    assert _read(esphome_dir / "new-plug.yaml") == orphan and "devices/update_config" not in builder.commands
+    # The file is still the orphan the key could read.
+    assert (await _read_tool(hass, outside, "new-plug.yaml"))["content"] == orphan
+
+
+async def test_the_card_names_the_device_a_file_is_pointed_at(hass, esphome_dir, esphome_entries):
+    _device(hass, esphome_entries)
+    _write(esphome_dir / "new-plug.yaml", "esphome:\n  name: new-plug\n")
+    data, key, builder = _data(), _key("confirm"), Builder(esphome_dir)
+    result = await _set(hass, key, data, builder, file="new-plug.yaml", content=_RETARGETED["name"])
+    assert result[1] == "pending_approval"
+    diff = data.store.pending[0]["diff"]
+    assert diff["summary_params"] == {"file": "new-plug.yaml", "device": "rf-blaster1", "count": 1}
+    assert diff["preview"]["device"] == "rf-blaster1" and diff["preview"]["entities"] == ["sensor.rf_blaster1_rssi"]
+
+
+async def test_an_approval_pointing_a_file_at_a_device_is_refused_once_the_device_left_the_scope(
+    hass, esphome_dir, esphome_entries,
+):
+    _device(hass, esphome_entries)
+    orphan = "esphome:\n  name: new-plug\n"
+    _write(esphome_dir / "new-plug.yaml", orphan)
+    data, builder = _data(), Builder(esphome_dir)
+    await _set(hass, _key("confirm"), data, builder, file="new-plug.yaml", content=_RETARGETED["name"])
+    narrowed = _key("confirm", tree=PermissionTree(domains={"light": PermissionNode(state="GREEN")}))
+    result = await _approve("set_esphome_yaml", data.store.pending[0], narrowed, hass, data, builder)
+    assert result[1] == "denied" and _read(esphome_dir / "new-plug.yaml") == orphan
+    assert "devices/update_config" not in builder.commands
+
+
 async def test_a_file_that_could_reach_an_adopted_device_needs_every_device_in_scope(hass, esphome_dir, esphome_entries):
     _device(hass, esphome_entries)
     _write(esphome_dir / "shared.yaml", "packages:\n  base: !include common.yaml\nesphome:\n  name: shared\n")

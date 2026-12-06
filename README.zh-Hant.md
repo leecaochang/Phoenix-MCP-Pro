@@ -4,7 +4,7 @@
 
 Phoenix MCP Pro 是不受 Home Assistant Marketplace 限制的 [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP)。它是同一個整合，由同一套程式碼建置，存取金鑰、權限、MESA 規則和核准都完全相同。Pro 加入了 Marketplace 不允許的工具，例如編輯 YAML 和檔案。
 
-每個 Pro 工具都由各自的能力控制，在您變更之前，該能力對每個存取金鑰和每個角色都是拒絕存取。
+每個 Pro 工具都由各自的能力控制。在您變更之前，該能力是拒絕存取；但如果金鑰的角色包含該能力，它會從確認開始。
 
 ## Pro 新增的內容
 
@@ -21,12 +21,12 @@ Phoenix MCP Pro 是不受 Home Assistant Marketplace 限制的 [Phoenix MCP](htt
 Pro 會取代 Marketplace 發行版，兩者不能同時安裝。您的存取金鑰、設定和歷史記錄都會保留，因為 Home Assistant 將它們與整合的檔案分開儲存。
 
 1. 在 Marketplace 中開啟 Phoenix MCP 並將其解除安裝。不要刪除 設定 > 裝置與服務 中的 Phoenix MCP 整合。
-2. 在 Marketplace 中將 `https://github.com/leecaochang/Phoenix-MCP-Pro` 新增為類型為「整合」的自訂儲存庫。
+2. 在 Marketplace 中開啟**從連結新增**，將 `https://github.com/leecaochang/Phoenix-MCP-Pro` 輸入到 **GitHub 連結**中，然後選擇**增加**。如果 Marketplace 詢問類型，請選擇**整合**。新增需要連接 GitHub；選擇**增加**時，Home Assistant 會請您連接。
 3. 安裝 Phoenix MCP Pro，然後重新啟動 Home Assistant。
 
 Phoenix 面板中的 設定 > 一般 > 關於 會顯示目前執行的發行版。如果您沒有先解除安裝 Phoenix MCP 就安裝了 Pro，Pro 會在 Home Assistant 中提出一個修復項：Marketplace 仍然列出 Marketplace 發行版，因此它的下一次更新會取代 Pro。
 
-如需切換回來，請在 Marketplace 中解除安裝 Phoenix MCP Pro，然後重新安裝 Phoenix MCP。對 Pro 能力的授權會被移除，因此如果您再次切換到 Pro，它們會從拒絕存取開始。
+如需切換回來，請在 Marketplace 中解除安裝 Phoenix MCP Pro，然後重新安裝 Phoenix MCP。對 Pro 能力的授權會被移除。如果您再次切換到 Pro，仍在使用包含這些能力的角色的金鑰會以確認重新取得它們，其餘的從拒絕存取開始。
 
 ## 版本
 

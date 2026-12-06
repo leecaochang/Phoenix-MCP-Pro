@@ -48,7 +48,8 @@ Result = tuple[dict, str, str]
 
 
 class EsphomeRestorePlan(NamedTuple):
-    """A reviewed restore: the file, the full commit id, the text now (None if absent) and the version's."""
+    """A reviewed restore: the file, the full commit id, the text now (None if absent), the version's,
+    and the device the version names (``declared``), which its approval card shows."""
 
     path: str
     rel: str
@@ -57,6 +58,7 @@ class EsphomeRestorePlan(NamedTuple):
     target: str
     masked_current: str | None
     masked_target: str
+    declared: DeclaredDevice | None = None
 
 
 def esphome_restore_masks(
@@ -138,13 +140,13 @@ async def esphome_restore_preview(
     # The version may name another device than the file does now: every owner it names needs scope too.
     if not await esphome_after_in_scope(hass, access_key, rel, current, target, declared):
         return _tool_error(_ESPHOME_NOT_FOUND), "denied", resource
-    return EsphomeRestorePlan(path, rel, sha, current, target, masked_current, masked_target)
+    return EsphomeRestorePlan(path, rel, sha, current, target, masked_current, masked_target, declared)
 
 
 def _esphome_restore_diff(hass: HomeAssistant, plan: EsphomeRestorePlan) -> dict:
     """The approval diff of a restore: the current file against the version, as written for the administrator."""
     rel, version = plan.rel, plan.sha[:7]
-    device, entities = _esphome_owner_preview(hass, rel)
+    device, entities = _esphome_owner_preview(hass, rel, plan.declared)
     summary = (_summary("esphome_version.restore.device", file=rel, version=version, device=device,
                         count=len(entities))
                if device else _summary("esphome_version.restore", file=rel, version=version))

@@ -112,7 +112,7 @@ async def _esphome_component_refusal(
 def _esphome_component_diff(hass: HomeAssistant, rel: str, component: str, read: EsphomeDraftRead,
                             checked: EsphomeDraftChecked) -> dict:
     """The approval diff of a component add, as written: only the administrator reviews it."""
-    device, entities = _esphome_owner_preview(hass, rel)
+    device, entities = _esphome_owner_preview(hass, rel, checked.declared)
     summary = (_summary("esphome_component.add.device", file=rel, component=component, device=device,
                         count=len(entities))
                if device else _summary("esphome_component.add", file=rel, component=component))

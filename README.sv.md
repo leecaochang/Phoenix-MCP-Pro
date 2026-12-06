@@ -4,7 +4,7 @@
 
 Phoenix MCP Pro är [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) utan begränsningarna i Marknadsplatsen för Home Assistant. Det är samma integration, byggd från samma kod, med samma åtkomstnycklar, behörigheter, MESA-regler och godkännanden. Pro lägger till de verktyg som Marknadsplatsen inte tillåter, till exempel att redigera YAML och filer.
 
-Varje Pro-verktyg ligger bakom en egen funktion, som står på Neka för varje åtkomstnyckel och varje persona tills du ändrar den.
+Varje Pro-verktyg ligger bakom en egen funktion. Den står på Neka tills du ändrar den, utom på en nyckel vars persona omfattar den, där den börjar på Bekräfta.
 
 ## Det här lägger Pro till
 
@@ -21,12 +21,12 @@ Varje Pro-verktyg ligger bakom en egen funktion, som står på Neka för varje �
 Pro ersätter Marknadsplatsens utgåva; de två kan inte installeras sida vid sida. Dina åtkomstnycklar, inställningar och din historik finns kvar, eftersom Home Assistant lagrar dem separat från integrationens filer.
 
 1. Öppna Phoenix MCP i Marknadsplatsen och avinstallera det. Ta inte bort integrationen Phoenix MCP under Inställningar > Enheter och tjänster.
-2. Lägg i Marknadsplatsen till `https://github.com/leecaochang/Phoenix-MCP-Pro` som ett anpassat arkiv av typen Integration.
+2. Öppna **Lägg till från länk** i Marknadsplatsen, ange `https://github.com/leecaochang/Phoenix-MCP-Pro` som **GitHub länk** och välj **Lägg till**. Om Marknadsplatsen frågar efter typen väljer du **Integration**. Att lägga till kräver en GitHub-anslutning, som Home Assistant ber om när du väljer **Lägg till**.
 3. Installera Phoenix MCP Pro och starta sedan om Home Assistant.
 
 Inställningar > Allmänt > Om i Phoenix-panelen visar vilken utgåva som körs. Om du installerar Pro utan att först avinstallera Phoenix MCP skapar Pro en reparation i Home Assistant: Marknadsplatsen listar fortfarande Marknadsplatsens utgåva, så dess nästa uppdatering skulle ersätta Pro.
 
-För att gå tillbaka avinstallerar du Phoenix MCP Pro i Marknadsplatsen och installerar Phoenix MCP igen. Tilldelningar av Pros funktioner tas bort, så de står på Neka om du återvänder till Pro.
+För att gå tillbaka avinstallerar du Phoenix MCP Pro i Marknadsplatsen och installerar Phoenix MCP igen. Tilldelningar av Pros funktioner tas bort. Om du återvänder till Pro får nycklar som fortfarande använder en persona som omfattar dem tillbaka dem på Bekräfta, och resten står på Neka.
 
 ## Versioner
 

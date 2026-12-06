@@ -3,7 +3,9 @@
 Every write runs as a configuration recovery transaction: the previous content is snapshotted,
 the file is written atomically and read back, and the version is kept in Changes. A file whose
 before or after text holds a credential is refused before any approval, because its recovery
-snapshot would have to store that credential.
+snapshot would have to store that credential. A YAML file, or any file configuration.yaml loads,
+may not gain a tag such as !secret that Home Assistant's loader resolves from the host: a theme
+would hand the value to every signed-in user.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ import logging
 import os
 from collections.abc import Callable
 
+import yaml
 from homeassistant.core import HomeAssistant
 from homeassistant.util.file import write_utf8_file_atomic
 
@@ -27,12 +30,14 @@ from ..redaction import redact_secrets_in_text
 from ..request_authority import AuthorityChangedError, check_request_authority, write_boundary
 from ..tool_common import (
     _CAP_FORBIDDEN_MESSAGE, _bind_reviewed, _cas_conflict, _check_authority_before_dispatch, _gate,
-    _read_text_capped, _record_version, _recovery_failure, _reviewed_conflict, _tool_error,
+    _read_text_capped, _record_version, _recovery_failure, _restore_ctx, _reviewed_conflict, _tool_error,
     _tool_refused_before_write, _tool_success, _tool_uncertain, _truncate, _version_content_payload,
 )
 from ..tool_contracts import handler_arguments
 from ..tools.config_files import _resolve_fs_path
+from ..yaml_includes import YAML_READ_ERRORS, PhoenixLenientLoader
 from .tool_defs import CAP_FILE_WRITE, WRITE_FILE
+from .yaml_mounts import scan_mount_points
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -140,6 +145,59 @@ def _expected_conflict(args: dict, current: str | None) -> tuple[dict, str, str]
     return _cas_conflict(expected, current, WRITE_FILE)
 
 
+def _host_tags(text: str | None) -> set[str] | None:
+    """Every explicit tag outside YAML's safe schema in text, such as !secret; None when it does not parse."""
+    if text is None:
+        return set()
+    try:
+        root = yaml.compose(text, Loader=PhoenixLenientLoader)
+    except YAML_READ_ERRORS:
+        return None
+    found: set[str] = set()
+    seen: set[int] = set()
+    stack = [root] if root is not None else []
+    while stack:
+        node = stack.pop()
+        if id(node) in seen:  # an alias is the anchored node itself
+            continue
+        seen.add(id(node))
+        if node.tag not in yaml.SafeLoader.yaml_constructors:
+            found.add(f"{node.tag} {node.value}" if isinstance(node, yaml.ScalarNode) else node.tag)
+        if isinstance(node, yaml.MappingNode):
+            stack.extend(child for pair in node.value for child in pair)
+        elif isinstance(node, yaml.SequenceNode):
+            stack.extend(node.value)
+    return found
+
+
+def _host_tag_refusal(config_dir: str, target: str, rel: str, before: str | None, content: str) -> str | None:
+    """Why a YAML file, or one configuration.yaml loads, may not take this content, or None.
+
+    Home Assistant's loader resolves !secret, !env_var and !include from the host, and a theme
+    goes to every signed-in user, so a write may not add such a tag; ones already in the file stay.
+    """
+    if not rel.endswith((".yaml", ".yml")) and not scan_mount_points(config_dir, target).keys:
+        return None
+    added = _host_tags(content)
+    if added is None:
+        return (f"Refused: {rel} is read as YAML by Home Assistant and this content does not parse, so Phoenix MCP "
+                f"cannot check it for tags that read the host.{_NOT_OVERRIDABLE}")
+    if not (new := added - (_host_tags(before) or set())):
+        return None
+    tags = ", ".join(sorted({tag.split(" ", 1)[0] for tag in new}))
+    return (f"Refused: this content adds the YAML tag {tags} to {rel}. Home Assistant resolves such tags from "
+            "secrets.yaml, the environment or other files when it loads the file, and a theme is sent to every "
+            f"signed-in user. Write the values themselves.{_NOT_OVERRIDABLE}")
+
+
+async def _tag_refusal(
+    hass: HomeAssistant, target: str, rel: str, before: str | None, content: str,
+) -> tuple[dict, str, str] | None:
+    message = await hass.async_add_executor_job(
+        _host_tag_refusal, hass.config.config_dir, target, rel, before, content)
+    return None if message is None else (_tool_refused_before_write(message), "invalid_request", WRITE_FILE)
+
+
 def _diff(rel: str, before: str | None, content: str) -> dict:
     return {
         "kind": "yaml_diff",
@@ -169,6 +227,8 @@ async def _tool_write_file(
         return unreadable
     if stale := _expected_conflict(args, current):
         return stale
+    if refusal := await _tag_refusal(hass, target, rel, current, args["content"]):
+        return refusal
     try:
         file_snapshot(rel, current)
         file_snapshot(rel, args["content"])
@@ -188,7 +248,10 @@ async def _tool_write_file(
 async def _execute_write_file(
     args: dict, access_key: AccessKeyRecord, hass: HomeAssistant, data: PhoenixData,
 ) -> tuple[dict, str, str]:
-    """Write the file inside a recovery transaction, read it back, and keep its version."""
+    """Write the file inside a recovery transaction, read it back, and keep its version.
+
+    An administrator's restore may put back a host tag the file held; any other write may not add one.
+    """
     if effective_cap(access_key, CAP_FILE_WRITE) == CAP_DENY:
         return _tool_error(_CAP_FORBIDDEN_MESSAGE), "denied", WRITE_FILE
     refusal, target, rel = await _precheck(args, hass)
@@ -200,6 +263,8 @@ async def _execute_write_file(
         return unreadable
     if stale := _reviewed_conflict(args, before, WRITE_FILE) or _expected_conflict(args, before):
         return stale
+    if _restore_ctx.get() is None and (refusal := await _tag_refusal(hass, target, rel, before, content)):
+        return refusal
     result = await apply_file(hass, data, access_key, target, rel, before, content, WRITE_FILE)
     if result[1] != "allowed":
         return result

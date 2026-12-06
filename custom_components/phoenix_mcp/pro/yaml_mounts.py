@@ -5,6 +5,8 @@ holds trusted_proxies as a plain key, and a packages file carries whole integrat
 So the mount scan asks which configuration.yaml keys reach a file and refuses anything not
 provably harmless. The protected-subtree diff refuses changes to keys that define Home
 Assistant's own trust boundary, and the removal checks make a write name what it deletes.
+The write reach (write_reach) says which configuration keys a write changes, with their values
+before and after, so the authoring checks of the core's own tools can judge them.
 Pure functions over the filesystem and text; no hass.
 """
 
@@ -12,18 +14,31 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
+from ..const import REVIEWED_ACTION_DOMAINS
 from ..yaml_includes import (
     CONFIGURATION_YAML, INCLUDE_TAGS, MAX_INCLUDE_DEPTH, TaggedValue, YamlParseError, _iter_dir_files,
     _resolve_include_path, is_secrets_file, load_tagged_lenient,
 )
 
+# Configuration keys whose entries the core's authoring tools write, with the capability each
+# tool needs. A YAML write that changes one meets the same checks.
+AUTHORED_KEYS: Mapping[str, str] = MappingProxyType({
+    "automation": "cap_automation_write", "script": "cap_script_write", "scene": "cap_scene_write",
+})
+# Keys that define a host command or a call the core holds for a person's review in any saved
+# configuration. command_line runs a host command as a sensor, switch or cover.
+REVIEWED_KEYS = REVIEWED_ACTION_DOMAINS | frozenset({"command_line"})
+# Files one side of a write may load through its includes before it counts as unreadable.
+_EXPAND_FILE_BUDGET = 1000
+
 # Keys under configuration.yaml's own top level that redefine Home Assistant's trust boundary:
 # authentication, proxy trust, brute-force defences, packages, and code every dashboard loads.
-# Adding, removing or changing any of them is refused; command_line and shell_command stay writable.
+# Adding, removing or changing any of them is refused. Keys a write may still change, such as
+# automation, script, scene, shell_command and command_line, meet the authoring checks instead.
 YAML_PROTECTED_SUBTREES: Mapping[str, frozenset[str]] = MappingProxyType({
     "homeassistant": frozenset({"auth_providers", "auth_mfa_modules", "packages"}),
     "http": frozenset({
@@ -182,8 +197,10 @@ def mount_refusal(config_dir: str, target: str, rel: str) -> str | None:
 def protected_subtree_diff(old_text: str | None, new_text: str, *, allow_aliases: bool = True) -> list[str]:
     """Sorted dotted paths under YAML_PROTECTED_SUBTREES whose value the write adds, removes or changes.
 
-    Raises YamlParseError when the new text does not parse. Old text that does not parse counts
-    as empty, so every protected key in the new text counts as changed.
+    A protected key whose value is not a mapping on either side (an include) and changes counts
+    whole, since what it loads cannot be compared. Raises YamlParseError when the new text does
+    not parse. Old text that does not parse counts as empty, so every protected key in the new
+    text counts as changed.
     """
     new_doc = load_tagged_lenient(new_text, allow_aliases=allow_aliases)
     try:
@@ -194,7 +211,11 @@ def protected_subtree_diff(old_text: str | None, new_text: str, *, allow_aliases
     old_map = old_doc if isinstance(old_doc, dict) else {}
     changed: list[str] = []
     for top, children in YAML_PROTECTED_SUBTREES.items():
-        new_top, old_top = new_map.get(top), old_map.get(top)
+        new_top, old_top = new_map.get(top, _MISSING), old_map.get(top, _MISSING)
+        if new_top != old_top and any(side not in (_MISSING, None) and not isinstance(side, dict)
+                                      for side in (new_top, old_top)):
+            changed.append(top)
+            continue
         for child in children:
             new_val = new_top.get(child, _MISSING) if isinstance(new_top, dict) else _MISSING
             old_val = old_top.get(child, _MISSING) if isinstance(old_top, dict) else _MISSING
@@ -282,3 +303,116 @@ def patch_declared_removals(path: Sequence[str | int], op: str) -> tuple[list[st
     if op != "remove" or len(path) != 1:
         return [], 0
     return ([path[0]], 0) if isinstance(path[0], str) else ([], 1)
+
+
+@dataclass(frozen=True)
+class WriteReach:
+    """The configuration a YAML write changes, by label-stripped configuration.yaml key.
+
+    `before` and `after` map each changed key to its values on that side (one per labeled
+    key or per loading route), includes expanded as Home Assistant loads them. `unreadable`
+    is True when an include on the written side could not be read, so it cannot be judged.
+    """
+
+    before: Mapping[str, list[Any]] = field(default_factory=dict)
+    after: Mapping[str, list[Any]] = field(default_factory=dict)
+    unreadable: bool = False
+
+    @property
+    def keys(self) -> frozenset[str]:
+        return frozenset(self.before) | frozenset(self.after)
+
+
+class _Expansion:
+    """One side's include expansion: the file budget left and whether anything was unreadable."""
+
+    def __init__(self, config_dir: str) -> None:
+        self.base = os.path.realpath(config_dir)
+        self.config_dir = config_dir
+        self.budget = _EXPAND_FILE_BUDGET
+        self.unreadable = False
+
+    def file(self, path: str, depth: int, chain: tuple[str, ...]) -> Any:
+        """One included file's document, expanded; None when it cannot be read (and unreadable unless missing).
+
+        A missing file loads nothing, as Home Assistant fails that branch; a file a later write
+        creates there meets these checks itself.
+        """
+        real = os.path.realpath(path)
+        self.budget -= 1
+        if _within(self.base, real) and not os.path.lexists(real):
+            return None
+        if (self.budget < 0 or depth > MAX_INCLUDE_DEPTH or real in chain or not _within(self.base, real)
+                or is_secrets_file(real) or not os.path.isfile(real)):
+            self.unreadable = True
+            return None
+        try:
+            document = _load_lenient_file(real)
+        except (OSError, UnicodeDecodeError, YamlParseError):
+            self.unreadable = True
+            return None
+        return self.node(document, real, depth, (*chain, real))
+
+    def node(self, node: Any, containing: str, depth: int, chain: tuple[str, ...]) -> Any:
+        """`node` with every include replaced by what it loads, flavor by flavor."""
+        if isinstance(node, dict):
+            return {key: self.node(value, containing, depth, chain) for key, value in node.items()}
+        if isinstance(node, list):
+            return [self.node(item, containing, depth, chain) for item in node]
+        if not isinstance(node, TaggedValue) or node.tag not in INCLUDE_TAGS:
+            return node
+        resolved = _resolve_include_path(containing, node.value, self.config_dir)
+        if resolved is None:
+            self.unreadable = True
+            return None
+        if node.tag == "!include":
+            return self.file(resolved, depth + 1, chain)
+        if not os.path.isdir(resolved):
+            self.unreadable = self.unreadable or os.path.lexists(resolved)
+            return None
+        leaves = [(leaf, self.file(leaf, depth + 1, chain)) for leaf in _iter_dir_files(resolved)]
+        if node.tag == "!include_dir_list":
+            return [loaded for _leaf, loaded in leaves if loaded is not None]
+        if node.tag == "!include_dir_named":
+            return {os.path.splitext(os.path.basename(leaf))[0]: loaded for leaf, loaded in leaves}
+        if node.tag == "!include_dir_merge_list":
+            return [item for _leaf, loaded in leaves if isinstance(loaded, list) for item in loaded]
+        return {key: value for _leaf, loaded in leaves if isinstance(loaded, dict) for key, value in loaded.items()}
+
+
+def write_reach(config_dir: str, target: str, rel: str, old_text: str | None, new_text: str) -> WriteReach:
+    """Which configuration keys a write of `new_text` over `old_text` changes, with both sides.
+
+    configuration.yaml is compared key by key. An included file counts under every key that
+    loads it, or might (an unreadable branch). Text that does not parse counts as unreadable.
+    """
+    try:
+        new_doc = load_tagged_lenient(new_text)
+    except YamlParseError:
+        return WriteReach(unreadable=True)
+    old_doc = _parsed(old_text)
+    old_side, new_side = _Expansion(config_dir), _Expansion(config_dir)
+    before: dict[str, list[Any]] = {}
+    after: dict[str, list[Any]] = {}
+    if rel == CONFIGURATION_YAML:
+        containing = os.path.join(config_dir, CONFIGURATION_YAML)
+        old_map = old_doc if isinstance(old_doc, dict) else {}
+        new_map = new_doc if isinstance(new_doc, dict) else {}
+        for key in dict.fromkeys([*old_map, *new_map]):
+            old_value, new_value = old_map.get(key), new_map.get(key)
+            if key in old_map and key in new_map and old_value == new_value:
+                continue
+            top = str(key).split(" ", 1)[0]
+            before.setdefault(top, []).append(old_side.node(old_value, containing, 1, (containing,)))
+            after.setdefault(top, []).append(new_side.node(new_value, containing, 1, (containing,)))
+        return WriteReach(before, after, new_side.unreadable)
+    if old_doc == new_doc and old_text is not None:
+        return WriteReach()
+    scan = scan_mount_points(config_dir, target)
+    real = os.path.realpath(target)
+    old_value = old_side.node(old_doc, real, 1, (real,))
+    new_value = new_side.node(new_doc, real, 1, (real,))
+    for top in sorted(scan.keys | scan.opaque):
+        before[top] = [old_value]
+        after[top] = [new_value]
+    return WriteReach(before, after, new_side.unreadable)

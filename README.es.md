@@ -4,7 +4,7 @@
 
 Phoenix MCP Pro es [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) sin los límites del Marketplace de Home Assistant. Es la misma integración, compilada a partir del mismo código, con las mismas claves de acceso, permisos, reglas de MESA y aprobaciones. Pro añade las herramientas que el Marketplace no permite, como editar YAML y archivos.
 
-Cada herramienta de Pro depende de su propia capacidad, que está en Denegar para cada clave de acceso y cada Persona hasta que la cambies.
+Cada herramienta de Pro depende de su propia capacidad. Está en Denegar hasta que la cambies, salvo en una clave cuya Persona la incluye, donde empieza en Confirmar.
 
 ## Qué añade Pro
 
@@ -21,12 +21,12 @@ Cada herramienta de Pro depende de su propia capacidad, que está en Denegar par
 Pro sustituye a la edición del Marketplace; no se pueden instalar las dos a la vez. Tus claves de acceso, ajustes e historial se conservan, porque Home Assistant los guarda por separado de los archivos de la integración.
 
 1. En el Marketplace, abre Phoenix MCP y desinstálalo. No elimines la integración Phoenix MCP en Configuración > Dispositivos y servicios.
-2. En el Marketplace, añade `https://github.com/leecaochang/Phoenix-MCP-Pro` como repositorio personalizado del tipo Integración.
+2. En el Marketplace, abre **Añadir desde enlace**, introduce `https://github.com/leecaochang/Phoenix-MCP-Pro` como **Enlace de GitHub** y selecciona **Añadir**. Si el Marketplace pide el tipo, elige **Integración**. Añadirlo requiere una conexión con GitHub, que Home Assistant te pide al seleccionar **Añadir**.
 3. Instala Phoenix MCP Pro y después reinicia Home Assistant.
 
 Configuración > General > Acerca de, en el panel de Phoenix, muestra qué edición se está ejecutando. Si instalas Pro sin desinstalar antes Phoenix MCP, Pro genera una reparación en Home Assistant: el Marketplace sigue mostrando la edición del Marketplace, así que su próxima actualización sustituiría a Pro.
 
-Para volver atrás, desinstala Phoenix MCP Pro en el Marketplace e instala Phoenix MCP de nuevo. Los permisos concedidos a las capacidades de Pro se eliminan, así que empiezan en Denegar si vuelves a Pro.
+Para volver atrás, desinstala Phoenix MCP Pro en el Marketplace e instala Phoenix MCP de nuevo. Los permisos concedidos a las capacidades de Pro se eliminan. Si vuelves a Pro, las claves que siguen en una Persona que las incluye las recuperan en Confirmar, y el resto empieza en Denegar.
 
 ## Versiones
 

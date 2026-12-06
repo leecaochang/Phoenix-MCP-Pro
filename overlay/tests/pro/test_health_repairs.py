@@ -658,7 +658,7 @@ def _secret(target: str) -> Finding:
     return _finding("secrets", problem, "file", target, "use_secrets")
 
 
-async def test_secret_move_moves_each_value_under_a_new_name_and_shows_it_only_in_review(
+async def test_secret_move_moves_each_value_under_a_new_name_and_keeps_it_only_in_secrets_yaml(
         hass, config, data, admin, caplog):
     caplog.set_level(logging.DEBUG)
     _write(config, "configuration.yaml", SECRETS_CONFIG)
@@ -673,8 +673,9 @@ async def test_secret_move_moves_each_value_under_a_new_name_and_shows_it_only_i
     assert _read(config, "configuration.yaml") == after.replace(
         f"mysql://ha:{DB_PASSWORD}@db.local/ha", "!secret recorder_db_url")
     assert _read(config, "secrets.yaml").endswith(f"recorder_db_url: mysql://ha:{DB_PASSWORD}@db.local/ha\n")
-    # The administrator's Review shows the value moved; nothing the agent reads, logs or Changes keeps it.
-    assert API_KEY in json.dumps(approval["diff"])
+    # An API key signs someone in, so even the administrator's Review masks it; nothing the agent
+    # reads, logs or Changes keeps it, and the Review names the secret it goes under.
+    assert API_KEY not in json.dumps(approval["diff"])
     (version, _second) = data.versions.list_for("yaml_config", "configuration.yaml")
     shown = json.dumps([body, data.config_recovery.records(),
                         [record.__dict__ for record in data.versions.list_for("yaml_config", "configuration.yaml")]],

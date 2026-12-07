@@ -2,9 +2,7 @@
 
 [English](README.md) | [Español](README.es.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Deutsch](README.de.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md) | **한국어** | [Русский](README.ru.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Norsk Bokmål](README.nb.md) | [Suomi](README.fi.md)
 
-Phoenix MCP Pro는 Home Assistant 마켓플레이스의 제한이 없는 [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP)입니다. 같은 코드로 빌드한 같은 통합 구성 요소이며, 액세스 키, 권한, MESA 규칙, 승인도 모두 같습니다. Pro는 YAML과 파일 편집처럼 마켓플레이스에서 허용하지 않는 도구를 추가합니다.
-
-모든 Pro 도구는 각자의 기능 뒤에 있습니다. 이 기능은 직접 변경하기 전까지 접근 거부 상태이지만, 이 기능이 포함된 페르소나의 키에서는 확인으로 시작합니다.
+Phoenix MCP Pro는 Home Assistant 마켓플레이스의 제한이 없는 [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP)입니다. 같은 코드로 빌드한 같은 통합 구성 요소이며, 액세스 키, 권한, MESA 규칙, 승인도 모두 같습니다.
 
 ## Pro가 추가하는 기능
 
@@ -26,12 +24,12 @@ Pro는 마켓플레이스 에디션을 대체하며, 두 에디션을 함께 설
 
 Phoenix 패널의 설정 > 일반 > 정보에서 실행 중인 에디션을 확인할 수 있습니다. Phoenix MCP를 먼저 제거하지 않고 Pro를 설치하면 Pro가 Home Assistant에 수리 항목을 띄웁니다. 마켓플레이스에 여전히 마켓플레이스 에디션이 표시되므로, 다음 업데이트가 Pro를 대체하기 때문입니다.
 
-되돌리려면 마켓플레이스에서 Phoenix MCP Pro를 제거하고 Phoenix MCP를 다시 설치합니다. Pro 기능에 대한 허용은 삭제됩니다. Pro로 다시 돌아오면, 해당 기능이 포함된 페르소나를 계속 사용하는 키는 확인으로 다시 받고, 나머지는 접근 거부로 시작합니다.
+되돌리려면 마켓플레이스에서 Phoenix MCP Pro를 제거하고 Phoenix MCP를 다시 설치합니다. Pro의 모든 기능이 삭제됩니다. Pro로 다시 돌아오면, 해당 기능이 포함된 페르소나를 계속 사용하는 키는 확인으로 다시 받고, 나머지는 접근 거부로 시작합니다.
 
 ## 버전
 
-Pro는 Phoenix MCP와 함께 출시되며 같은 버전을 사용합니다. Pro에만 필요한 수정은 2.4.0.1처럼 네 번째 숫자를 추가합니다.
+Pro는 Phoenix MCP와 함께 출시되며 같은 버전을 사용합니다.
 
 ## 문서 및 문제
 
-패널 안의 가이드는 두 에디션을 모두 설명하며, Pro가 필요한 페이지와 섹션에는 PRO 표시가 있습니다. Pro 고유 도구의 문제는 여기에서, 그 밖의 문제는 [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP/issues)에서 보고해 주세요.
+패널 안의 가이드는 두 에디션을 모두 설명하며, Pro가 필요한 섹션에는 PRO 표시가 있습니다. Pro 고유 도구의 문제는 여기에서, 그 밖의 문제는 [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP/issues)에서 보고해 주세요.

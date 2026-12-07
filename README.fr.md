@@ -2,9 +2,7 @@
 
 [English](README.md) | [Español](README.es.md) | **Français** | [Italiano](README.it.md) | [Deutsch](README.de.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Русский](README.ru.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Norsk Bokmål](README.nb.md) | [Suomi](README.fi.md)
 
-Phoenix MCP Pro est [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) sans les limites du Marketplace de Home Assistant. C’est la même intégration, construite à partir du même code, avec les mêmes clés d’accès, autorisations, règles MESA et approbations. Pro ajoute les outils que le Marketplace n’autorise pas, comme la modification du YAML et des fichiers.
-
-Chaque outil Pro dépend de sa propre capacité. Elle est réglée sur Refuser jusqu’à ce que vous la changiez, sauf pour une clé dont la personnalité l’inclut : elle commence alors sur Confirmer.
+Phoenix MCP Pro est [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) sans les restrictions du Marketplace de Home Assistant. C’est la même intégration, construite à partir du même code, avec les mêmes clés d’accès, autorisations, règles MESA et approbations.
 
 ## Ce que Pro ajoute
 
@@ -26,12 +24,12 @@ Pro remplace l’édition Marketplace ; les deux ne peuvent pas être installée
 
 Paramètres > Général > À propos, dans le panneau Phoenix, indique quelle édition est en cours d’exécution. Si vous installez Pro sans désinstaller d’abord Phoenix MCP, Pro signale une réparation dans Home Assistant : le Marketplace affiche toujours l’édition Marketplace, et sa prochaine mise à jour remplacerait donc Pro.
 
-Pour revenir en arrière, désinstallez Phoenix MCP Pro dans le Marketplace et réinstallez Phoenix MCP. Les autorisations accordées aux capacités de Pro sont supprimées. Si vous revenez à Pro, les clés qui utilisent encore une personnalité qui les inclut les retrouvent sur Confirmer, et les autres repartent de Refuser.
+Pour revenir en arrière, désinstallez Phoenix MCP Pro dans le Marketplace et réinstallez Phoenix MCP. Toutes les capacités de Pro sont supprimées. Si vous revenez à Pro, les clés qui utilisent encore une personnalité qui les inclut les retrouvent sur Confirmer, et les autres repartent de Refuser.
 
 ## Versions
 
-Pro est publié en même temps que Phoenix MCP et porte la même version. Un correctif dont seul Pro a besoin ajoute un quatrième nombre, par exemple 2.4.0.1.
+Pro est publié en même temps que Phoenix MCP et porte la même version.
 
 ## Documentation et problèmes
 
-Le Guide intégré au panneau documente les deux éditions ; les pages et sections qui nécessitent Pro sont marquées PRO. Signalez ici les problèmes liés aux outils propres à Pro, et tout le reste sur [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP/issues).
+Le Guide intégré au panneau documente les deux éditions ; les sections qui nécessitent Pro sont marquées PRO. Signalez ici les problèmes liés aux outils propres à Pro, et tout le reste sur [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP/issues).

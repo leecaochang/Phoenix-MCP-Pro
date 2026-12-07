@@ -2,9 +2,7 @@
 
 [English](README.md) | [Español](README.es.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Deutsch](README.de.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Русский](README.ru.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | **Norsk Bokmål** | [Suomi](README.fi.md)
 
-Phoenix MCP Pro er [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) uten begrensningene i Markedsplassen for Home Assistant. Det er den samme integrasjonen, bygget fra den samme koden, med de samme tilgangsnøklene, tillatelsene, MESA-reglene og godkjenningene. Pro legger til verktøyene Markedsplassen ikke tillater, som å redigere YAML og filer.
-
-Hvert Pro-verktøy ligger bak sin egen kapabilitet. Den står på Nekt til du endrer den, unntatt på en nøkkel der personaen omfatter den, der starter den på Bekreft.
+Phoenix MCP Pro er [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) uten begrensningene i Markedsplassen for Home Assistant. Det er den samme integrasjonen, bygget fra den samme koden, med de samme tilgangsnøklene, tillatelsene, MESA-reglene og godkjenningene.
 
 ## Dette legger Pro til
 
@@ -26,12 +24,12 @@ Pro erstatter utgaven fra Markedsplassen; de to kan ikke installeres side om sid
 
 Innstillinger > Generelt > Om i Phoenix-panelet viser hvilken utgave som kjører. Hvis du installerer Pro uten å avinstallere Phoenix MCP først, oppretter Pro en reparasjon i Home Assistant: Markedsplassen viser fortsatt utgaven fra Markedsplassen, så den neste oppdateringen av den ville erstattet Pro.
 
-For å gå tilbake avinstallerer du Phoenix MCP Pro i Markedsplassen og installerer Phoenix MCP igjen. Tildelinger av Pros kapabiliteter fjernes. Hvis du går tilbake til Pro, får nøkler som fortsatt bruker en persona som omfatter dem, dem tilbake på Bekreft, og resten starter på Nekt.
+For å gå tilbake avinstallerer du Phoenix MCP Pro i Markedsplassen og installerer Phoenix MCP igjen. Alle Pros kapabiliteter fjernes. Hvis du går tilbake til Pro, får nøkler som fortsatt bruker en persona som omfatter dem, dem tilbake på Bekreft, og resten starter på Nekt.
 
 ## Versjoner
 
-Pro utgis sammen med Phoenix MCP og har samme versjon. En retting som bare Pro trenger, legger til et fjerde tall, for eksempel 2.4.0.1.
+Pro utgis sammen med Phoenix MCP og har samme versjon.
 
 ## Dokumentasjon og problemer
 
-Veiledningen i panelet dokumenterer begge utgavene; sider og avsnitt som krever Pro, er merket PRO. Rapporter problemer med Pros egne verktøy her, og alt annet i [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP/issues).
+Veiledningen i panelet dokumenterer begge utgavene; avsnitt som krever Pro, er merket PRO. Rapporter problemer med Pros egne verktøy her, og alt annet i [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP/issues).

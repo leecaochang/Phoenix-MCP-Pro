@@ -2,9 +2,7 @@
 
 [English](README.md) | [Español](README.es.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Deutsch](README.de.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [简体中文](README.zh-CN.md) | **繁體中文** | [日本語](README.ja.md) | [한국어](README.ko.md) | [Русский](README.ru.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Norsk Bokmål](README.nb.md) | [Suomi](README.fi.md)
 
-Phoenix MCP Pro 是不受 Home Assistant Marketplace 限制的 [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP)。它是同一個整合，由同一套程式碼建置，存取金鑰、權限、MESA 規則和核准都完全相同。Pro 加入了 Marketplace 不允許的工具，例如編輯 YAML 和檔案。
-
-每個 Pro 工具都由各自的能力控制。在您變更之前，該能力是拒絕存取；但如果金鑰的角色包含該能力，它會從確認開始。
+Phoenix MCP Pro 是不受 Home Assistant Marketplace 限制的 [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP)。它是同一個整合，由同一套程式碼建置，存取金鑰、權限、MESA 規則和核准都完全相同。
 
 ## Pro 新增的內容
 
@@ -26,12 +24,12 @@ Pro 會取代 Marketplace 發行版，兩者不能同時安裝。您的存取金
 
 Phoenix 面板中的 設定 > 一般 > 關於 會顯示目前執行的發行版。如果您沒有先解除安裝 Phoenix MCP 就安裝了 Pro，Pro 會在 Home Assistant 中提出一個修復項：Marketplace 仍然列出 Marketplace 發行版，因此它的下一次更新會取代 Pro。
 
-如需切換回來，請在 Marketplace 中解除安裝 Phoenix MCP Pro，然後重新安裝 Phoenix MCP。對 Pro 能力的授權會被移除。如果您再次切換到 Pro，仍在使用包含這些能力的角色的金鑰會以確認重新取得它們，其餘的從拒絕存取開始。
+如需切換回來，請在 Marketplace 中解除安裝 Phoenix MCP Pro，然後重新安裝 Phoenix MCP。Pro 的所有能力都會被移除。如果您再次切換到 Pro，仍在使用包含這些能力的角色的金鑰會以確認重新取得它們，其餘的從拒絕存取開始。
 
 ## 版本
 
-Pro 與 Phoenix MCP 同時發布，並使用相同的版本號。僅 Pro 需要的修正會增加第四位數字，例如 2.4.0.1。
+Pro 與 Phoenix MCP 同時發布，並使用相同的版本號。
 
 ## 文件與問題
 
-面板中的指南涵蓋兩個發行版；需要 Pro 的頁面和章節標有 PRO。Pro 自有工具的問題請在此處回報，其他問題請在 [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP/issues) 回報。
+面板中的指南涵蓋兩個發行版；需要 Pro 的章節標有 PRO。Pro 自有工具的問題請在此處回報，其他問題請在 [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP/issues) 回報。

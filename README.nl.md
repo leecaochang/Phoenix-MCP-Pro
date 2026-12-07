@@ -2,9 +2,7 @@
 
 [English](README.md) | [Español](README.es.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Deutsch](README.de.md) | **Nederlands** | [Polski](README.pl.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Русский](README.ru.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Norsk Bokmål](README.nb.md) | [Suomi](README.fi.md)
 
-Phoenix MCP Pro is [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) zonder de beperkingen van de Marktplaats van Home Assistant. Het is dezelfde integratie, gebouwd uit dezelfde code, met dezelfde toegangssleutels, machtigingen, MESA-regels en goedkeuringen. Pro voegt de tools toe die de Marktplaats niet toestaat, zoals het bewerken van YAML en bestanden.
-
-Elke Pro-tool zit achter een eigen mogelijkheid. Die staat op Weigeren totdat je die wijzigt, behalve bij een sleutel waarvan de persona haar bevat: daar begint ze op Bevestigen.
+Phoenix MCP Pro is [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) zonder de beperkingen van de Marktplaats van Home Assistant. Het is dezelfde integratie, gebouwd uit dezelfde code, met dezelfde toegangssleutels, machtigingen, MESA-regels en goedkeuringen.
 
 ## Wat Pro toevoegt
 
@@ -26,12 +24,12 @@ Pro vervangt de Marktplaats-editie; de twee kunnen niet naast elkaar worden geï
 
 Instellingen > Algemeen > Over in het Phoenix-paneel toont welke editie actief is. Als je Pro installeert zonder eerst Phoenix MCP te de-installeren, meldt Pro een reparatie in Home Assistant: de Marktplaats toont nog steeds de Marktplaats-editie, dus de volgende update daarvan zou Pro vervangen.
 
-Om terug te gaan, de-installeer je Phoenix MCP Pro in de Marktplaats en installeer je Phoenix MCP opnieuw. Toekenningen van de mogelijkheden van Pro vervallen. Als je terugkeert naar Pro, krijgen sleutels die nog een persona gebruiken die ze bevat ze terug op Bevestigen, en de rest begint op Weigeren.
+Om terug te gaan, de-installeer je Phoenix MCP Pro in de Marktplaats en installeer je Phoenix MCP opnieuw. Alle mogelijkheden van Pro worden verwijderd. Als je terugkeert naar Pro, krijgen sleutels die nog een persona gebruiken die ze bevat ze terug op Bevestigen, en de rest begint op Weigeren.
 
 ## Versies
 
-Pro verschijnt samen met Phoenix MCP en heeft hetzelfde versienummer. Een fix die alleen Pro nodig heeft, voegt een vierde getal toe, zoals 2.4.0.1.
+Pro verschijnt samen met Phoenix MCP en heeft hetzelfde versienummer.
 
 ## Documentatie en problemen
 
-De Gids in het paneel beschrijft beide edities; pagina's en secties die Pro nodig hebben, zijn gemarkeerd met PRO. Meld problemen met de eigen tools van Pro hier, en al het andere bij [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP/issues).
+De Gids in het paneel beschrijft beide edities; secties die Pro nodig hebben, zijn gemarkeerd met PRO. Meld problemen met de eigen tools van Pro hier, en al het andere bij [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP/issues).

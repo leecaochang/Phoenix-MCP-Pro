@@ -2,9 +2,7 @@
 
 [English](README.md) | **Español** | [Français](README.fr.md) | [Italiano](README.it.md) | [Deutsch](README.de.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Русский](README.ru.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Norsk Bokmål](README.nb.md) | [Suomi](README.fi.md)
 
-Phoenix MCP Pro es [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) sin los límites del Marketplace de Home Assistant. Es la misma integración, compilada a partir del mismo código, con las mismas claves de acceso, permisos, reglas de MESA y aprobaciones. Pro añade las herramientas que el Marketplace no permite, como editar YAML y archivos.
-
-Cada herramienta de Pro depende de su propia capacidad. Está en Denegar hasta que la cambies, salvo en una clave cuya Persona la incluye, donde empieza en Confirmar.
+Phoenix MCP Pro es [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) sin las restricciones del Marketplace de Home Assistant. Es la misma integración, compilada a partir del mismo código, con las mismas claves de acceso, permisos, reglas de MESA y aprobaciones.
 
 ## Qué añade Pro
 
@@ -26,12 +24,12 @@ Pro sustituye a la edición del Marketplace; no se pueden instalar las dos a la 
 
 Configuración > General > Acerca de, en el panel de Phoenix, muestra qué edición se está ejecutando. Si instalas Pro sin desinstalar antes Phoenix MCP, Pro genera una reparación en Home Assistant: el Marketplace sigue mostrando la edición del Marketplace, así que su próxima actualización sustituiría a Pro.
 
-Para volver atrás, desinstala Phoenix MCP Pro en el Marketplace e instala Phoenix MCP de nuevo. Los permisos concedidos a las capacidades de Pro se eliminan. Si vuelves a Pro, las claves que siguen en una Persona que las incluye las recuperan en Confirmar, y el resto empieza en Denegar.
+Para volver atrás, desinstala Phoenix MCP Pro en el Marketplace e instala Phoenix MCP de nuevo. Se eliminan todas las capacidades de Pro. Si vuelves a Pro, las claves que siguen en una Persona que las incluye las recuperan en Confirmar, y el resto empieza en Denegar.
 
 ## Versiones
 
-Pro se publica junto con Phoenix MCP y lleva la misma versión. Una corrección que solo necesita Pro añade un cuarto número, como 2.4.0.1.
+Pro se publica junto con Phoenix MCP y lleva la misma versión.
 
 ## Documentación e incidencias
 
-La Guía dentro del panel documenta ambas ediciones; las páginas y secciones que necesitan Pro están marcadas con PRO. Informa aquí de las incidencias con las herramientas propias de Pro, y de todo lo demás en [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP/issues).
+La Guía dentro del panel documenta ambas ediciones; las secciones que necesitan Pro están marcadas con PRO. Informa aquí de las incidencias con las herramientas propias de Pro, y de todo lo demás en [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP/issues).

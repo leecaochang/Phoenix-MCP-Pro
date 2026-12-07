@@ -2,9 +2,7 @@
 
 [English](README.md) | [Español](README.es.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Deutsch](README.de.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-Hant.md) | **日本語** | [한국어](README.ko.md) | [Русский](README.ru.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Norsk Bokmål](README.nb.md) | [Suomi](README.fi.md)
 
-Phoenix MCP Pro は、Home Assistant のマーケットプレイスの制限を受けない [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) です。同じコードからビルドされた同じ統合で、アクセスキー、権限、MESA ルール、承認もすべて同じです。Pro は、YAML やファイルの編集など、マーケットプレイスでは許可されないツールを追加します。
-
-Pro の各ツールにはそれぞれ専用の機能があります。設定を変更するまでアクセス拒否ですが、その機能を含むペルソナのキーでは確認から始まります。
+Phoenix MCP Pro は、Home Assistant のマーケットプレイスの制限を受けない [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) です。同じコードからビルドされた同じ統合で、アクセスキー、権限、MESA ルール、承認もすべて同じです。
 
 ## Pro で追加されるもの
 
@@ -26,12 +24,12 @@ Pro はマーケットプレイスのエディションを置き換えるため�
 
 Phoenix パネルの 設定 > 一般 > 概要 で、実行中のエディションを確認できます。先に Phoenix MCP をアンインストールせずに Pro をインストールすると、Pro は Home Assistant に修復項目を表示します。マーケットプレイスにはマーケットプレイスのエディションが引き続き表示されており、その次回の更新で Pro が置き換えられてしまうためです。
 
-元に戻すには、マーケットプレイスで Phoenix MCP Pro をアンインストールし、Phoenix MCP を再度インストールします。Pro の機能への許可は削除されます。再び Pro に戻ると、それらの機能を含むペルソナのままのキーは確認で取り戻し、それ以外はアクセス拒否から始まります。
+元に戻すには、マーケットプレイスで Phoenix MCP Pro をアンインストールし、Phoenix MCP を再度インストールします。Pro の機能はすべて削除されます。再び Pro に戻ると、それらの機能を含むペルソナのままのキーは確認で取り戻し、それ以外はアクセス拒否から始まります。
 
 ## バージョン
 
-Pro は Phoenix MCP と同時にリリースされ、同じバージョンになります。Pro だけに必要な修正では、2.4.0.1 のように四つ目の数字が付きます。
+Pro は Phoenix MCP と同時にリリースされ、同じバージョンになります。
 
 ## ドキュメントと問題の報告
 
-パネル内のガイドは両方のエディションを説明しており、Pro が必要なページやセクションには PRO と表示されます。Pro 独自のツールに関する問題はこちらで、それ以外は [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP/issues) で報告してください。
+パネル内のガイドは両方のエディションを説明しており、Pro が必要なセクションには PRO と表示されます。Pro 独自のツールに関する問題はこちらで、それ以外は [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP/issues) で報告してください。

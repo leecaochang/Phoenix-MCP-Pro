@@ -2,9 +2,7 @@
 
 [English](README.md) | [Español](README.es.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Deutsch](README.de.md) | [Nederlands](README.nl.md) | **Polski** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Русский](README.ru.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Norsk Bokmål](README.nb.md) | [Suomi](README.fi.md)
 
-Phoenix MCP Pro to [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) bez ograniczeń Katalogu społeczności Home Assistant. To ta sama integracja, zbudowana z tego samego kodu, z tymi samymi kluczami dostępu, uprawnieniami, regułami MESA i zatwierdzeniami. Pro dodaje narzędzia, na które Katalog społeczności nie pozwala, na przykład edycję YAML i plików.
-
-Każde narzędzie Pro jest chronione własną możliwością. Ma ona ustawienie Odmów, dopóki go nie zmienisz, z wyjątkiem klucza, którego persona ją obejmuje: tam zaczyna od Potwierdź.
+Phoenix MCP Pro to [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) bez ograniczeń Katalogu społeczności Home Assistant. To ta sama integracja, zbudowana z tego samego kodu, z tymi samymi kluczami dostępu, uprawnieniami, regułami MESA i zatwierdzeniami.
 
 ## Co dodaje Pro
 
@@ -26,12 +24,12 @@ Pro zastępuje wydanie z Katalogu społeczności; obu nie można zainstalować j
 
 Ustawienia > Ogólne > Informacje w panelu Phoenix pokazuje, które wydanie działa. Jeśli zainstalujesz Pro bez wcześniejszego odinstalowania Phoenix MCP, Pro zgłosi naprawę w Home Assistant: Katalog społeczności nadal wyświetla wydanie z Katalogu społeczności, więc jego następna aktualizacja zastąpiłaby Pro.
 
-Aby wrócić, odinstaluj Phoenix MCP Pro w Katalogu społeczności i ponownie zainstaluj Phoenix MCP. Nadane możliwości Pro zostaną cofnięte. Po powrocie do Pro klucze, które nadal używają persony obejmującej te możliwości, odzyskują je z ustawieniem Potwierdź, a pozostałe mają ustawienie Odmów.
+Aby wrócić, odinstaluj Phoenix MCP Pro w Katalogu społeczności i ponownie zainstaluj Phoenix MCP. Wszystkie możliwości Pro zostaną usunięte. Po powrocie do Pro klucze, które nadal używają persony obejmującej te możliwości, odzyskują je z ustawieniem Potwierdź, a pozostałe mają ustawienie Odmów.
 
 ## Wersje
 
-Pro jest wydawany razem z Phoenix MCP i ma ten sam numer wersji. Poprawka potrzebna tylko w Pro dodaje czwartą liczbę, na przykład 2.4.0.1.
+Pro jest wydawany razem z Phoenix MCP i ma ten sam numer wersji.
 
 ## Dokumentacja i problemy
 
-Przewodnik w panelu opisuje oba wydania; strony i sekcje wymagające Pro są oznaczone PRO. Problemy z własnymi narzędziami Pro zgłaszaj tutaj, a wszystkie pozostałe w [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP/issues).
+Przewodnik w panelu opisuje oba wydania; sekcje wymagające Pro są oznaczone PRO. Problemy z własnymi narzędziami Pro zgłaszaj tutaj, a wszystkie pozostałe w [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP/issues).

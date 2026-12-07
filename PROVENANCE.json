@@ -1,6 +1,6 @@
 {
   "core_repository": "https://github.com/leecaochang/Phoenix-MCP",
-  "core_commit": "76571833fa134158d515767e773c4782a2ed0de6",
+  "core_commit": "07c0351f107cb5870ca7b117c7e5ef7920f3b925",
   "version": "2.4.0",
   "files": {
     "__init__.py": "98a0ab412c6ba7ae0655df848188da81c6ce58163463e9bc725f5e858035bd73",
@@ -146,7 +146,7 @@
     "health/theme.py": "84d08dd3a047edc799089c4b680d839ee12923f5e6e6ffea39724f842ee59158",
     "health/tidy.py": "3f92893b160c51fde1504c312672f1d672aaf5dad72baa3bbe68f31f8c3e2f88",
     "health/translate.py": "82d3e9e2b02e4cc5d5204aa3fa05e526b1f3cdba946d743da9d88a57861c2e51",
-    "health/triage.py": "54ff8b716358dbffff889effc7ca892f001d3ca9074b2416e6922c1b1c88a791",
+    "health/triage.py": "83b68d179d0f08a394071b97086e9767170223ec1a064f8f1ba6318582e04632",
     "health/unused.py": "08627e5736bef5fddc4db9aa4b8c91b73ae01de5a4f6ee65645709bf671e05c7",
     "health/update_review.py": "fc8d7f6d6497e93c85ed750149a5b960b2870d8aede7237071b15ac13ffe6322",
     "health/webhook_fix.py": "532eda0f5b43bf06124958c6a5f3b77a7a25d7702b107a78d21cd2461ebe8845",

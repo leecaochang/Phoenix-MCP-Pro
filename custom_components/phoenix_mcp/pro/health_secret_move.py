@@ -6,8 +6,8 @@ literal is replaced by ``!secret <name>``. The spots are those the checkup's own
 must be exactly one single-line scalar, or nothing is moved. A name is never one any secrets.yaml
 Home Assistant would search for that file already holds, and a moved value parses back exactly.
 
-Values never leave this module: Review masks them, the result and Changes name only keys and
-secret names, and no log line or message quotes them. Configuration recovery never stores a
+Review shows the administrator the file as written and masks only values that sign someone in; the
+result and Changes name only keys and secret names, and no log line or message quotes them. Configuration recovery never stores a
 credential, so this move has no recovery record; both files are written under their recovery locks,
 the config file only after secrets.yaml, and a failed second write puts secrets.yaml back.
 """
@@ -209,7 +209,11 @@ class SecretMove:
         return _file_change_hash(f"{self.before}\0{self.secrets_before}")
 
     def diff(self) -> dict[str, Any]:
-        """Review: the file before and after with credentials masked, and the new secret names."""
+        """Review: the file before and after as written, and the new secret names.
+
+        The approval store masks only values that sign someone in; passwords and URL credentials
+        stay as written for the administrator.
+        """
         return {
             "kind": "yaml_diff", **_summary(f"health_repair.{ACTION}", file=self.rel, count=len(self.names)),
             "target": {"type": "file", "id": self.rel, "label": self.rel},

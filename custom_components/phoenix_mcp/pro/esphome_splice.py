@@ -39,13 +39,10 @@ from ..yaml_includes import YamlParseError
 # the file is written, so it exists only on disk and every later read masks it.
 ESPHOME_GENERATE_TAG = "!phoenix_generate"
 
-# The house's own network credentials, never generated: a random one would take this device, and
-# every device sharing the secret, off the network until it is reflashed over a cable.
-_ESPHOME_NEVER_GENERATE: frozenset[tuple[str, ...]] = frozenset({
-    ("wifi", "password"),
-    ("wifi", "ssid"),
-    ("wifi", "networks", "[]", "password"),
-})
+# Only the device's own API and OTA credentials are generated. Any other credential (Wi-Fi, MQTT, a
+# web server login) has to match what another system expects: a random Wi-Fi one would take this
+# device, and every device sharing the secret, off the network until it is reflashed over a cable.
+_ESPHOME_GENERATE_SECTIONS: frozenset[str] = frozenset({"api", "ota"})
 # ESPHome accepts exactly 32 base64-encoded bytes at these paths.
 _ESPHOME_KEY_PATHS: frozenset[tuple[str, ...]] = frozenset({
     ("api", "encryption", "key"),
@@ -244,14 +241,15 @@ def _esphome_generated(path: tuple[str, ...]) -> str:
 
 def _esphome_generate_refusal(line: int, path: tuple[str, ...], node_path: str, shown: EsphomeShownFile) -> str | None:
     """Why a !phoenix_generate request cannot be honored, or None."""
-    if _normalized_path(path) in _ESPHOME_NEVER_GENERATE:
-        return (f"Line {line} asks for a generated value for the house's own Wi-Fi credentials, which is never "
-                "generated: it would take this device, and every device sharing the secret, off the network. "
-                f"{_ESPHOME_FIX}.")
     if not _device_secret_path(path):
         return (f"Line {line} is not a credential field, so there is nothing to generate there. "
-                f"{ESPHOME_GENERATE_TAG} is only for credential values such as an API encryption key or an OTA "
-                "password.")
+                f"{ESPHOME_GENERATE_TAG} is only for API and OTA credentials, such as an API encryption key or an "
+                "OTA password.")
+    if not path or path[0] not in _ESPHOME_GENERATE_SECTIONS:
+        return (f"Line {line} asks for a generated value outside the api and ota sections. Phoenix generates only "
+                "API and OTA credentials: any other credential, such as a Wi-Fi or MQTT password, must match what "
+                "the network or another system expects, and a random Wi-Fi one would take this device off the "
+                f"network. {_ESPHOME_FIX}.")
     if node_path in shown.credential_nodes:
         return (f"Line {line} already holds a credential, and generating a new one would change the value the "
                 "device is running: it can be left unreachable until it is reflashed over a cable, and Home "

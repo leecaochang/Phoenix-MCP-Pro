@@ -940,8 +940,30 @@ def test_an_unreadable_secrets_file_does_not_block_secret_references():
     "wifi:\n  networks:\n    - password: !phoenix_generate\n",
 ])
 def test_the_house_wifi_credentials_are_never_generated(path_yaml):
-    with pytest.raises(EsphomeWriteRefused, match="Wi-Fi"):
+    with pytest.raises(EsphomeWriteRefused, match="API and OTA"):
         _splice(path_yaml, disk="esphome:\n  name: x\n")
+
+
+@pytest.mark.parametrize("path_yaml", [
+    "wifi:\n  ap:\n    password: !phoenix_generate\n",
+    "wifi:\n  eap:\n    password: !phoenix_generate\n",
+    "wifi:\n  networks:\n    - eap:\n        password: !phoenix_generate\n",
+    "mqtt:\n  password: !phoenix_generate\n",
+])
+def test_only_api_and_ota_credentials_are_generated(path_yaml):
+    with pytest.raises(EsphomeWriteRefused, match="API and OTA"):
+        _splice(path_yaml, disk="esphome:\n  name: x\n")
+
+
+@pytest.mark.parametrize(("path_yaml", "route"), [
+    ("api:\n  encryption:\n    key: !phoenix_generate\n", ("api", "encryption", "key")),
+    ("ota:\n  - platform: esphome\n    password: !phoenix_generate\n", ("ota", 0, "password")),
+])
+def test_api_and_ota_credentials_are_generated(path_yaml, route):
+    value = load_tagged_lenient(_splice(path_yaml, disk="esphome:\n  name: x\n"))
+    for step in route:
+        value = value[step]
+    assert isinstance(value, str) and len(value) >= 24
 
 
 def test_two_generations_never_produce_the_same_value():

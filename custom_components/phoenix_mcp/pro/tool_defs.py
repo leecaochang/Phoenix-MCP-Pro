@@ -76,7 +76,10 @@ _AUTOMATION_LOCATION = {
         "id": {"type": "string", "description": "For script: the script's id."},
         "index": {
             "type": "integer", "minimum": 0,
-            "description": "For interval and light_effect, the list position; for component_on and device_on, the handler in a list of them.",
+            "description": (
+                "For interval and light_effect, the list position. For component_on and device_on, which "
+                "handler when the trigger has several."
+            ),
         },
         "component_id": {"type": "string", "description": "The component's id, for component_on, component_action and light_effect."},
         "trigger": {"type": "string", "description": "The trigger, e.g. on_press or on_boot."},
@@ -95,8 +98,10 @@ TOOL_DEFS = (
             "Assistant configuration directory. Read the file first with read_file and pass its "
             "content_hash as expected_hash; pass an empty expected_hash to create a file that does not "
             "exist yet. Files under www/ are served to every browser at /local/. Writing a theme "
-            "reloads themes. Content that looks like a credential is refused: keep secrets in "
-            "secrets.yaml. The previous content is kept in Changes and can be restored."
+            "reloads themes. A write is refused when the file or the new content holds what looks like a "
+            "credential: keep secrets in secrets.yaml. A YAML file must parse, and a write may not add "
+            "!secret, !include, !env_var or another tag Home Assistant resolves from the host. The previous "
+            "content is kept in Changes and can be restored."
         ),
         "cap": CAP_FILE_WRITE,
         "inputSchema": {
@@ -119,8 +124,8 @@ TOOL_DEFS = (
         "name": SET_YAML_CONFIG,
         "description": (
             "Replace the whole of a YAML configuration file. With no file argument this writes "
-            "configuration.yaml; pass file to write a file configuration.yaml loads with !include, such "
-            "as templates.yaml, using the path get_yaml_config reads. A file is writable only when "
+            "configuration.yaml; pass file to write a file configuration.yaml loads with any include tag "
+            "(!include or a directory include), such as templates.yaml, using the path get_yaml_config reads. A file is writable only when "
             "configuration.yaml loads it, and not under homeassistant:, http:, frontend: or lovelace:, "
             "so a packages file is refused. Prefer patch_yaml_config for a change to one key or entry. "
             "Read the file with get_yaml_config first and pass its content_hash as expected_hash; pass "
@@ -130,8 +135,12 @@ TOOL_DEFS = (
             "line you are not changing, including !include and !secret lines. These keys cannot be added, "
             f"removed or changed: {_PROTECTED_KEYS}. A write that drops a top-level key is refused unless "
             "remove_keys names it, and a write that drops entries from a list file is refused unless "
-            "remove_entries gives their number. Content that looks like a credential is refused: keep "
-            "secrets in secrets.yaml. A file that does not parse stops Home Assistant from starting, so run "
+            "remove_entries gives their number. A write is refused when the file or the new content holds "
+            "what looks like a credential: keep secrets in secrets.yaml. Content with a YAML anchor or "
+            "alias is refused as not valid YAML. A change to automation, script or scene entries also needs "
+            "those capabilities, and a write that adds or changes shell_command, rest_command, command_line, "
+            "python_script, pyscript or hassio entries always waits for a person, whatever the mode. A file "
+            "that does not parse stops Home Assistant from starting, so run "
             "check_ha_config before restarting or reloading. The previous content is kept in Changes and the "
             "result's recovery_id restores it with restore_configuration."
         ),
@@ -173,8 +182,8 @@ TOOL_DEFS = (
             "replaces the value or adds a missing key, append adds one value to an existing list, and "
             "remove deletes the value. content is the YAML of the new value only, not the key. The parent "
             "must exist: nothing is created along the way. Address the narrowest key you change, as "
-            "content is written as given. Flow-style values such as {a: 1} on one line cannot be "
-            "addressed inside. Read the file with get_yaml_config first and pass its content_hash as "
+            "content is written as given. Flow-style values written on one line, such as {a: 1} or "
+            "[1, 2], cannot be addressed inside. Read the file with get_yaml_config first and pass its content_hash as "
             "expected_hash; the result returns the new content_hash for the next patch. The keys "
             "set_yaml_config protects cannot be changed here either. Run check_ha_config before "
             "restarting or reloading. The previous content is kept in Changes and the result's "
@@ -231,7 +240,8 @@ TOOL_DEFS = (
             "changed to a new value: use a !secret reference to a name in defined_secrets and set the "
             "value in the ESPHome secrets.yaml. For an API or OTA credential the file does not have yet, "
             "write !phoenix_generate as the value and a strong random one is created as the file is "
-            "written; you are never shown it, and Wi-Fi credentials are never generated. If API and OTA "
+            "written; you are never shown it. No other credential is generated: a Wi-Fi, MQTT or other "
+            "password must match what something else expects, so it is refused there. If API and OTA "
             "both set encryption keys, ESPHome requires them to match: use one shared !secret. This "
             "does NOT flash the device: it keeps running its current firmware until a build is "
             "installed. Needs the Device Builder add-on; new device files are created in the Device "
@@ -273,10 +283,14 @@ TOOL_DEFS = (
         "description": (
             "Rename an ESPHome device: its configuration file, its esphome name and, optionally, its "
             "friendly name, and the firmware on the device. This COMPILES AND FLASHES, so it carries the "
-            "same risk as install_esphome_firmware and needs the same permissions. Entities, entity IDs, "
+            "same risk as install_esphome_firmware, and it also needs ESPHome YAML write. When the new name "
+            "maps to the same configuration file, only the configuration is rewritten and nothing is "
+            "compiled or flashed. Entities, entity IDs, "
             "areas and history survive, because Home Assistant keys ESPHome entities on the device MAC. "
             "The device's user-defined actions do not: esphome.<old_name>_<action> becomes "
-            "esphome.<new_name>_<action>, so any automation calling one must be updated. The device "
+            "esphome.<new_name>_<action>, so any automation calling one must be updated, and the new "
+            "names work only once the ESPHome config entry reconnects (reload it or restart Home "
+            "Assistant). The device "
             "must be reachable: the Device Builder writes the renamed file, compiles it and flashes over "
             "the air, and if that fails it removes the new file, so nothing is renamed. Returns a job_id "
             "to follow with wait_for_esphome_job. Needs the Device Builder add-on."
@@ -314,7 +328,7 @@ TOOL_DEFS = (
             "used, adds nothing and is refused. The file is saved only while it still holds what was "
             "previewed, so a change made meanwhile refuses the write. This does NOT flash the device: "
             "it keeps running its current firmware until a build is installed. Needs the Device "
-            "Builder add-on. The result's content_hash is get_esphome_yaml's for the saved file."
+            "Builder add-on, version 1.25.0 or later; an older one is refused. The result's content_hash is get_esphome_yaml's for the saved file."
         ),
         "caps": [CAP_ESPHOME_WRITE, "cap_esphome_yaml"],
         "inputSchema": {
@@ -335,15 +349,17 @@ TOOL_DEFS = (
         "requires": "esphome_builder",
         "description": (
             "Add or replace one automation in an ESPHome device YAML file: a script, an interval, a "
-            "component trigger such as a button's on_press, a device trigger such as on_boot, a light "
-            "effect or an API action. location says where; get_esphome_automations with existing true "
+            "component trigger such as a button's on_press, a component action option such as a cover's "
+            "open_action, a device trigger such as on_boot, a light effect or an API action. location says where; get_esphome_automations with existing true "
             "lists each automation's location, and a location that holds none adds a new one there. "
             "automation is the structured form {trigger_id, trigger_params, actions}, built from the "
             "building blocks get_esphome_automations describes; the Device Builder writes the YAML. "
-            "Replacing an automation that changed since "
-            "it was listed, or a file that changed meanwhile, is refused. A credential written inline "
-            "is refused: keep it in the ESPHome secrets.yaml. This does NOT flash the device: it keeps running its "
-            "current firmware until a build is installed. Needs the Device Builder add-on."
+            "Whatever is at the location when the call arrives is replaced: nothing from your listing is "
+            "checked, so list again if the file might have changed. The write is refused if the file "
+            "changes while the request waits for approval. A credential written inline is refused: keep "
+            "it in the ESPHome secrets.yaml. This does NOT flash the device: it keeps running its current "
+            "firmware until a build is installed. Needs the Device Builder add-on, version 1.25.0 or later; "
+            "an older one is refused."
         ),
         "caps": [CAP_ESPHOME_WRITE, "cap_esphome_yaml"],
         "inputSchema": {
@@ -376,9 +392,12 @@ TOOL_DEFS = (
         "requires": "esphome_builder",
         "description": (
             "Remove one automation from an ESPHome device YAML file. location is as get_esphome_automations "
-            "with existing true lists it. An automation "
-            "or file that changed since it was listed is refused. This does NOT flash the device: it keeps "
-            "running its current firmware until a build is installed. Needs the Device Builder add-on."
+            "with existing true lists it. Whatever is at the location when the call arrives is removed: "
+            "nothing from your listing is checked, so list again if the file might have changed. The "
+            "removal is refused if no automation is at the location, or if the file changes while the "
+            "request waits for approval. This does NOT flash the device: it keeps running its current "
+            "firmware until a build is installed. Needs the Device Builder add-on, version 1.25.0 or "
+            "later; an older one is refused."
         ),
         "caps": [CAP_ESPHOME_WRITE, "cap_esphome_yaml"],
         "inputSchema": {
@@ -427,8 +446,8 @@ TOOL_DEFS = (
             "Put an ESPHome device YAML file back to a version from the Device Builder's history. sha is "
             "a commit id get_esphome_history lists for the file; read the version or its diff there "
             "first. A "
-            "file that no longer exists is created again, which needs write access to the devices it "
-            "names. The Device Builder takes no guard for a restore, so Phoenix compares the file just "
+            "file that no longer exists is created again, which needs write access to the device the "
+            "file belongs to, or to every adopted ESPHome device when that cannot be told. The Device Builder takes no guard for a restore, so Phoenix compares the file just "
             "before sending it: a change made meanwhile refuses the restore, and one landing in the "
             "moment after that check is overwritten but stays in the Device Builder's history. This "
             "does NOT flash the device: it keeps running its current firmware until a build is "
@@ -452,7 +471,9 @@ TOOL_DEFS = (
             "API key, so device files can refer to it as !secret <name>. You give only the name: the operator "
             "types the value when approving, so every call waits for a person, and you never see the value. "
             "By default only a new name is added; set overwrite true to replace the value of a name already "
-            "in defined_secrets, which cannot be undone. Needs the Device Builder add-on."
+            "in defined_secrets, which cannot be undone; overwrite with a name that does not exist is "
+            "refused. A device gets a new value only once its firmware is built and installed again. "
+            "Needs the Device Builder add-on."
         ),
         "caps": [CAP_ESPHOME_WRITE, "cap_esphome_yaml"],
         "inputSchema": {
@@ -473,7 +494,9 @@ TOOL_DEFS = (
             "country, currency, language and unit_system. Give only the fields to change. Every change "
             "waits for an administrator to approve it in Review. You never see the stored coordinates, "
             "and you can set new ones without reading them. A call that would leave every given field "
-            "as it is changes nothing and is refused. Once applied, time triggers, sun and zone "
+            "as it is changes nothing and is refused, and every call is refused while configuration.yaml "
+            "sets the core configuration under homeassistant:. Phoenix keeps no earlier version, so Changes "
+            "cannot put it back. Once applied, time triggers, sun and zone "
             "automations, displayed units and numeric comparisons follow the new values. The addresses "
             "Home Assistant is reached at cannot be changed here."
         ),

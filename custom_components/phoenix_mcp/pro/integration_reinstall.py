@@ -26,14 +26,16 @@ from homeassistant.core import HomeAssistant
 from ..access_key_store import AccessKeyRecord
 from ..capability import effective_cap
 from ..catalog_text import diff_summary_fields as _summary
-from ..const import CAP_DENY, DOMAIN
+from ..const import CAP_DENY, DOMAIN, RULE_HIDE, RULE_READ_ONLY
 from ..data import PhoenixData
 from ..edition_types import HealthRepairFailed
+from ..policy_engine import config_entry_registry_context
 from ..request_authority import _approved_exec_ctx, check_request_authority, write_boundary
 from ..tool_common import (
     _CAP_FORBIDDEN_MESSAGE, _bind_reviewed, _gate, _reviewed_conflict, _tool_error, _tool_refused_before_write,
     _tool_success, _tool_uncertain,
 )
+from ..rules import rules_of
 from ..tool_contracts import handler_arguments
 from ..tools.integrations import _config_entry_action_decision, _config_entry_rule_error, _config_entry_write_error
 from ..ws_dispatch import WsCommandNotDispatchedError, WsDispatchError, async_ws_command
@@ -128,6 +130,36 @@ def _entries(hass: HomeAssistant, domain: str) -> list[Any]:
     return [entry for entry in hass.config_entries.async_entries(domain) if entry.source != SOURCE_IGNORE]
 
 
+GUARDRAIL_REFUSAL = ("A guardrail keeps this integration from being changed, so it cannot be reinstalled. "
+                     "Change its guardrail in Guardrails first.")
+
+
+def guardrail_refusal(hass: HomeAssistant, domain: str) -> str | None:
+    """Why the owner's guardrails refuse reinstalling ``domain``, without a key: the Health repair's check.
+
+    The same verdict the agent tool's scope check reaches: Hide or Read-only refuses, on any entity of the
+    integration or, for an entry without entities, on the integration itself. Confirm does not: every
+    reinstall waits for an administrator in Review, which is the approval Confirm asks for. An unreadable
+    rules file refuses.
+    """
+    rules = rules_of(hass)
+    if rules is None:
+        return None
+    if rules.unreadable is not None:
+        return GUARDRAIL_REFUSAL
+    if not rules.has_rules():
+        return None
+    for entry in _entries(hass, domain):
+        context = config_entry_registry_context(entry.entry_id, hass)
+        entity_ids = sorted(context.entity_ids) if context is not None else []
+        if not entity_ids:
+            if rules.own_rule("integrations", entry.domain) in (RULE_HIDE, RULE_READ_ONLY):
+                return GUARDRAIL_REFUSAL
+        elif any(rules.effective(hass, entity_id).mode in (RULE_HIDE, RULE_READ_ONLY) for entity_id in entity_ids):
+            return GUARDRAIL_REFUSAL
+    return None
+
+
 def _scope(hass: HomeAssistant, data: PhoenixData, access_key: AccessKeyRecord, domain: str
            ) -> tuple[dict[str, str], Result | None]:
     """Each config entry's guardrail fingerprint, or why the key may not reinstall the integration.
@@ -142,6 +174,15 @@ def _scope(hass: HomeAssistant, data: PhoenixData, access_key: AccessKeyRecord, 
     for entry in entries:
         if (error := _config_entry_write_error(entry.entry_id, access_key, hass)) is not None:
             return {}, (error[0], error[1], domain)
+        context = config_entry_registry_context(entry.entry_id, hass)
+        if context is not None and not context.entity_ids:
+            # No entity to judge: the integration's own guardrail decides, and Confirm is met by the review
+            # every reinstall gets (core's generic check refuses any rule but Allow here).
+            if (refusal := guardrail_refusal(hass, domain)) is not None:
+                return {}, (_tool_error(refusal), "denied", domain)
+            rules = rules_of(hass)
+            fingerprints[entry.entry_id] = f"integration:{(rules.own_rule('integrations', entry.domain) if rules else None) or 'inherit'}"
+            continue
         resolved = _config_entry_action_decision(data, access_key, hass, entry, actions=["reinstall"])
         if isinstance(resolved, tuple):
             return {}, resolved

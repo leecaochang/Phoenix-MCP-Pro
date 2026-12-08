@@ -24,6 +24,7 @@ from dataclasses import dataclass
 import logging
 from typing import Any
 
+from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
@@ -45,7 +46,7 @@ from .health_repair_plans import (
 from .health_core_settings import ACTION_FIELDS, ISSUE_ACTIONS, plan_core_setting, proposed
 from .health_repair_yaml import RepairRefused
 from .health_secret_move import plan_secret_move
-from .integration_reinstall import Reinstall, ReinstallRefused, plan_reinstall
+from .integration_reinstall import Reinstall, ReinstallRefused, guardrail_refusal, plan_reinstall
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -149,13 +150,30 @@ class _HealthReinstall:
 
     async def apply(self, hass: HomeAssistant, data: PhoenixData, access_key: AccessKeyRecord) -> dict[str, Any]:
         try:
-            return await self.subject.install(hass)
+            done = await self.subject.install(hass)
         except ReinstallRefused as err:
             raise HealthRepairFailed((_tool_refused_before_write(str(err)), "invalid_request",
                                       self.subject.domain)) from None
+        # The files load only at a restart: Health may now queue one, which the panel offers at once, and
+        # re-checks the finding once Home Assistant has started again.
+        if (health := getattr(data, "health", None)) is not None:
+            target = f"reinstall_integration:{self.subject.domain}"
+            refs = [str(item.get("ref")) for item in (getattr(health.store, "last_scan", None) or {}).get("findings", [])
+                    if (item.get("fix") or {}).get("target") == target]
+            await health.async_restart_needed(access_key, refs)
+        return done
 
 
 async def _reinstall(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    # The owner's guardrails bind a Health fix as they bind every agent: checked when the fix is offered and
+    # again before the approved run, so a guardrail set while it waited still refuses it.
+    if (refusal := guardrail_refusal(hass, target)) is not None:
+        raise RepairRefused(refusal)
+    # The finding no longer holds once every entry of the integration runs again, as after a reinstall and restart.
+    entries = [entry for entry in hass.config_entries.async_entries(target) if entry.source != SOURCE_IGNORE]
+    if entries and all(entry.state is ConfigEntryState.LOADED for entry in entries):
+        raise RepairRefused("This integration is running again, so there is nothing to reinstall. Select Check Again "
+                            "to clear the finding.")
     try:
         return _HealthReinstall(await plan_reinstall(hass, target))
     except ReinstallRefused as err:

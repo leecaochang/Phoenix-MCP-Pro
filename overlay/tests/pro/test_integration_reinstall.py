@@ -221,3 +221,107 @@ async def test_the_health_repair_installs_the_installed_version(hass):
         done = await repair.execute(subject, "uix", _key(), hass, _data())
     assert marketplace.installs == [{"repository": "975268709", "version": "v9.2.0"}]
     assert done["action"] == "reinstall_integration" and done["restart_required"] is True
+
+
+def _guardrails(hass, mode: str | None):
+    """The owner's guardrails in force, with ``mode`` on the uix integration (none for no rule)."""
+    from custom_components.phoenix_mcp.const import DOMAIN
+    from custom_components.phoenix_mcp.rules import GlobalRules
+    rules = GlobalRules()
+    rules._use({"domains": {}, "integrations": {"uix": mode} if mode else {}, "areas": {}, "devices": {}, "entities": {}})
+    runtime = _data()
+    runtime.rules = rules
+    runtime.hass = hass
+    hass.data[DOMAIN] = runtime
+    return rules
+
+
+@pytest.mark.parametrize("mode", ["read_only", "hide"])
+async def test_health_offers_no_reinstall_for_an_integration_a_guardrail_holds(hass, uix, mode):
+    _guardrails(hass, mode)
+    finding = _broken()
+    marketplace = _Marketplace()
+    with patch.object(integration_reinstall, "async_ws_command", marketplace):
+        await health_repairs.offer_health_repairs(hass, None, [finding])
+        subject, refusal = await health_repairs._repair("reinstall_integration").current("uix", hass, None)
+    assert finding.fix is None and finding.manual == "reinstall_integration"
+    assert subject is None and "guardrail" in refusal
+    assert marketplace.installs == []
+
+
+async def test_a_guardrail_set_while_the_fix_waits_still_refuses_it(hass, uix):
+    rules = _guardrails(hass, None)
+    repair = health_repairs._repair("reinstall_integration")
+    with patch.object(integration_reinstall, "async_ws_command", _Marketplace()):
+        subject, refusal = await repair.current("uix", hass, None)
+        assert refusal is None and subject is not None
+        rules._use({"domains": {}, "integrations": {"uix": "read_only"}, "areas": {}, "devices": {}, "entities": {}})
+        _subject, refusal = await repair.current("uix", hass, None)
+    assert "guardrail" in refusal
+
+
+@pytest.mark.parametrize("mode", ["allow", "confirm"])
+async def test_allow_or_confirm_on_the_integration_lets_health_reinstall_it(hass, uix, mode):
+    """Confirm asks for an administrator's approval, which every reinstall waits for in Review anyway."""
+    _guardrails(hass, mode)
+    finding = _broken()
+    with patch.object(integration_reinstall, "async_ws_command", _Marketplace()):
+        await health_repairs.offer_health_repairs(hass, None, [finding])
+    assert finding.fix is not None and finding.manual is None
+
+
+async def test_an_approved_health_reinstall_leaves_a_restart_to_queue(hass):
+    """The files load only at a restart: the approved run tells Health, so the panel can offer one at once."""
+    from types import SimpleNamespace
+    marketplace = _Marketplace()
+    repair = health_repairs._repair("reinstall_integration")
+    data = _data()
+    scan = {"findings": [{"ref": "hf_uix", "fix": {"target": "reinstall_integration:uix"}},
+                         {"ref": "hf_other", "fix": {"target": "reinstall_integration:other"}}]}
+    data.health = SimpleNamespace(async_restart_needed=AsyncMock(), store=SimpleNamespace(last_scan=scan))
+    key = _key()
+    with patch.object(integration_reinstall, "async_ws_command", marketplace):
+        subject, _refusal = await repair.current("uix", hass, None)
+        await repair.execute(subject, "uix", key, hass, data)
+    # The finding it answers is re-checked once Home Assistant has started again.
+    data.health.async_restart_needed.assert_awaited_once_with(key, ["hf_uix"])
+
+
+async def test_a_failed_health_reinstall_leaves_no_restart(hass):
+    from types import SimpleNamespace
+    from custom_components.phoenix_mcp.edition_types import HealthRepairFailed
+    marketplace = _Marketplace(install_error=WsDispatchError("GitHub refused the download"))
+    repair = health_repairs._repair("reinstall_integration")
+    data = _data()
+    data.health = SimpleNamespace(async_restart_needed=AsyncMock(), store=SimpleNamespace(last_scan={}))
+    with patch.object(integration_reinstall, "async_ws_command", marketplace):
+        subject, _refusal = await repair.current("uix", hass, None)
+        with pytest.raises(HealthRepairFailed):
+            await repair.execute(subject, "uix", _key(), hass, data)
+    data.health.async_restart_needed.assert_not_awaited()
+
+
+
+@pytest.mark.parametrize(("mode", "outcome"), [("read_only", "denied"), ("hide", "denied"), ("confirm", "pending_approval"),
+                                               ("allow", "pending_approval")])
+async def test_the_agent_tool_follows_the_integration_guardrail(hass, uix, mode, outcome):
+    _guardrails(hass, mode)
+    marketplace = _Marketplace()
+    result, data = await _call(hass, {"domain": "uix"}, marketplace=marketplace)
+    # A Read-only or Hidden integration reads to an agent as missing (core's write-scope check), or as refused.
+    assert result[1] in ((outcome,) if outcome == "pending_approval" else ("denied", "not_found")), _text(result[0])
+    assert len(data.store.pending) == (1 if outcome == "pending_approval" else 0) and marketplace.installs == []
+
+
+
+async def test_health_refuses_to_reinstall_an_integration_that_runs_again(hass, uix):
+    """After the reinstall and its restart the finding no longer holds, so Reinstall is not offered again."""
+    from homeassistant.config_entries import ConfigEntryState
+    uix.mock_state(hass, ConfigEntryState.LOADED)
+    finding = _broken()
+    marketplace = _Marketplace()
+    with patch.object(integration_reinstall, "async_ws_command", marketplace):
+        await health_repairs.offer_health_repairs(hass, None, [finding])
+        subject, refusal = await health_repairs._repair("reinstall_integration").current("uix", hass, None)
+    assert finding.fix is None and subject is None and "running again" in refusal
+    assert marketplace.installs == []

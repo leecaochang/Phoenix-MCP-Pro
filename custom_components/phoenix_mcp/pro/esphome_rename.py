@@ -3,8 +3,8 @@
 devices/rename writes the renamed file, then queues a compile of it and a dependent job that
 flashes the old device address over the air and swaps the files; a failed chain removes the new
 file. It flashes the whole device, so the tool needs the flash capability as well as Pro's
-ESPHome write capability, gates on the stricter of the two, and judges MESA over every registry
-entity of the device in the tool and again in the executor. The chain is followed with
+ESPHome write capability, gates on the stricter of the two, and applies the guardrails over every
+registry entity of the device in the tool and again in the executor. The chain is followed with
 wait_for_esphome_job, which picks up the flash job behind the compile.
 """
 
@@ -22,20 +22,18 @@ from homeassistant.helpers import entity_registry as er
 from ..access_key_store import AccessKeyRecord
 from ..capability import effective_cap, strictest_capability
 from ..catalog_text import diff_summary_fields as _summary
-from ..const import CAP_DENY, REDACTION_PLACEHOLDER_RE
+from ..const import CAP_DENY, REDACTION_PLACEHOLDER_RE, RULE_ALLOW
 from ..data import PhoenixData
 from ..esphome_builder import BuilderCommandError, BuilderError, BuilderUnavailable, version_mismatch_note
 from ..esphome_constants import ESPHOME_BUILDER_REQUEST_TIMEOUT_SECONDS
 from ..esphome_yaml import declared_device
-from ..mesa import (
-    UNRESOLVED_CONTEXT_WARNING, async_apply_mesa_to_call, entity_control_mode, fire_mesa_blocked_event,
-    unresolved_context_refused,
-)
-from ..mesa_audit import note_mesa_advisory
 from ..request_authority import _approved_exec_ctx, check_request_authority, write_boundary
+from ..rules_gate import (
+    async_apply_rules_to_call, entity_rule, fire_rule_blocked_event, unresolved_context_refused,
+)
 from ..tool_common import (
-    MESA_DENIED_MESSAGE, _CAP_FORBIDDEN_MESSAGE, _bind_reviewed, _gate, _pending_or_inline, _read_text_capped,
-    _reviewed_conflict, _tool_error, _tool_refused_before_write, _tool_success, _tool_uncertain, _with_mesa_advisory,
+    RULE_DENIED_MESSAGE, _CAP_FORBIDDEN_MESSAGE, _bind_reviewed, _gate, _pending_or_inline, _read_text_capped,
+    _reviewed_conflict, _tool_error, _tool_refused_before_write, _tool_success, _tool_uncertain,
 )
 from ..tool_contracts import handler_arguments
 from ..tools import esphome as esphome_tools
@@ -179,10 +177,9 @@ def _esphome_rename_diff(
     if entry is not None:
         rows = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
         preview["entities"] = sorted(row.entity_id for row in rows)
-        modes = {row.entity_id: mode for row in rows
-                 if (mode := entity_control_mode(data.mesa, access_key, row.entity_id)) is not None}
+        modes = {row.entity_id: mode for row in rows if (mode := entity_rule(hass, row.entity_id)) != RULE_ALLOW}
         if modes:
-            preview["mesa_control_modes"] = modes
+            preview["guardrails"] = modes
     actions = _esphome_action_services(hass, entry)
     prefix = new_name.replace("-", "_")
     if actions:
@@ -195,7 +192,7 @@ def _esphome_rename_diff(
             "reconnects, so reload that entry (or restart Home Assistant) after the flash."
         )
     preview["retained"] = (
-        "Entities, entity IDs, areas, history and MESA profiles are keyed on the device MAC, not its name, so "
+        "Entities, entity IDs, areas, history and guardrails are keyed on the device MAC, not its name, so "
         "they survive the rename."
     )
     if not online:
@@ -219,15 +216,15 @@ def _esphome_rename_diff(
     }
 
 
-async def esphome_rename_mesa_gate(
+async def esphome_rename_rule_gate(
     hass: HomeAssistant, data: PhoenixData, access_key: AccessKeyRecord, args: dict, rel: str, diff: Any,
     request_id: str, client_ip: str | None,
-) -> Result | list[str]:
-    """Apply MESA to a rename over every registry entity of every adopted owner of the file.
+) -> Result | None:
+    """Apply the guardrails to a rename over every registry entity of every adopted owner of the file.
 
-    Returns the refusal or pending approval, else advisory warnings. As for a firmware install, an
-    orphan file has no device to judge, and an owner that cannot be established warns in Advisory
-    and is refused where policy must hold.
+    Returns the refusal or pending approval, else None. As for a firmware install, an orphan file
+    has no device to judge, and owners with no entities are judged by their devices' guardrails
+    and ESPHome's.
     """
     declared = (await esphome_tools._esphome_scope_declared(
         hass, access_key, [rel], write=True, reaches_device=True)).get(rel)
@@ -237,27 +234,27 @@ async def esphome_rename_mesa_gate(
     registry = er.async_get(hass)
     entities = sorted({row.entity_id for entry in owners
                        for row in er.async_entries_for_config_entry(registry, entry.entry_id)})
-    if not entities and data.mesa is not None:
+    if not entities:
         if not owners and esphome_tools._esphome_file_is_orphan(hass, rel, declared):
-            return []
+            return None
         devices = dr.async_get(hass)
         device_ids = [device.id for entry in owners for device in dr.async_entries_for_config_entry(devices, entry.entry_id)]
-        if not any(unresolved_context_refused(data, device_id) for device_id in (None, *device_ids)):
-            note_mesa_advisory([UNRESOLVED_CONTEXT_WARNING])
-            return [UNRESOLVED_CONTEXT_WARNING]
-    outcome = await async_apply_mesa_to_call(
+        if not (unresolved_context_refused(data, integration="esphome")
+                or any(unresolved_context_refused(data, device_id) for device_id in device_ids)):
+            return None
+    outcome = await async_apply_rules_to_call(
         hass, data, access_key, domain="esphome", service="rename", service_data={}, entities=entities,
-        request_id=request_id or _TOOL, client_ip=client_ip, session_id=request_id or _TOOL,
+        request_id=request_id or _TOOL, client_ip=client_ip,
         confirm_approved=_approved_exec_ctx.get(), approval_tool_name=_TOOL, approval_args=args,
         approval_diff=diff, require_all=True,
     )
     if outcome.blocked:
-        fire_mesa_blocked_event(hass, access_key, outcome.blocked)
+        fire_rule_blocked_event(hass, access_key, outcome.blocked)
     if outcome.decision == "pending":
         return await _pending_or_inline(hass, data, access_key, outcome.approval)
     if outcome.decision == "deny":
-        return _tool_refused_before_write(MESA_DENIED_MESSAGE), "denied", f"esphome:{rel}"
-    return outcome.warnings
+        return _tool_refused_before_write(RULE_DENIED_MESSAGE), "denied", f"esphome:{rel}"
+    return None
 
 
 async def _tool_rename_esphome_device(
@@ -281,8 +278,8 @@ async def _tool_rename_esphome_device(
     def esphome_rename_card() -> dict:
         return _esphome_rename_diff(hass, data, access_key, args, rel)
 
-    refused = await esphome_rename_mesa_gate(hass, data, access_key, args, rel, esphome_rename_card, request_id, client_ip)
-    if isinstance(refused, tuple):
+    refused = await esphome_rename_rule_gate(hass, data, access_key, args, rel, esphome_rename_card, request_id, client_ip)
+    if refused is not None:
         return refused
     cap = strictest_capability(access_key, CAP_ESPHOME_WRITE, "cap_esphome_flash") or CAP_ESPHOME_WRITE
     blocked = await _gate(cap, access_key, hass, data, tool_name=_TOOL, args=args,
@@ -297,9 +294,9 @@ async def _execute_rename_esphome_device(
     args: dict, access_key: AccessKeyRecord, hass: HomeAssistant, data: PhoenixData,
     request_id: str = "", client_ip: str | None = None,
 ) -> Result:
-    """Recheck the capabilities, the file, running jobs and MESA, then send devices/rename.
+    """Recheck the capabilities, the file, running jobs and the guardrails, then send devices/rename.
 
-    A MESA approval carries no capability of its own, so every capability is read here again.
+    A guardrail approval carries no capability of its own, so every capability is read here again.
     Never versioned: the file change is part of the flash, and the Device Builder reverts a failed one.
     """
     if esphome_rename_denied(access_key):
@@ -312,11 +309,11 @@ async def _execute_rename_esphome_device(
         return refusal
     if stale := _reviewed_conflict(args, text, _TOOL):
         return stale
-    advisory = await esphome_rename_mesa_gate(
+    refused = await esphome_rename_rule_gate(
         hass, data, access_key, args, rel, lambda: _esphome_rename_diff(hass, data, access_key, args, rel),
         request_id, client_ip)
-    if isinstance(advisory, tuple):
-        return advisory
+    if refused is not None:
+        return refused
     payload: dict[str, Any] = {"configuration": rel, "new_name": new_name}
     if isinstance(args.get("new_friendly_name"), str):
         payload["new_friendly_name"] = args["new_friendly_name"]
@@ -336,7 +333,7 @@ async def _execute_rename_esphome_device(
         }), "invalid_request", f"esphome:{rel}"
     except BuilderError as err:
         return esphome_tools._builder_refusal(err, f"esphome:{rel}")
-    return _with_mesa_advisory(_esphome_rename_result(hass, res, rel, new_name, args), advisory)
+    return _esphome_rename_result(hass, res, rel, new_name, args)
 
 
 async def _esphome_rename_refusal(hass: HomeAssistant, access_key: AccessKeyRecord, rel: str, err: BuilderCommandError) -> Result:

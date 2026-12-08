@@ -1,6 +1,6 @@
 """set_esphome_yaml, delete_esphome_yaml and rename_esphome_device go only through the Device Builder.
 
-Cases run through the real dispatcher, Confirm gate, MESA runtime and approved executor, against
+Cases run through the real dispatcher, Confirm gate, guardrails and approved executor, against
 device files in a temporary ESPHome folder. The Builder is faked at the client seam with one
 that keeps its documented contract: update_config writes only while the file holds `expected`
 and answers precondition_failed otherwise, archive moves the file to archive/, and rename
@@ -31,14 +31,12 @@ from custom_components.phoenix_mcp.data import PhoenixData
 from custom_components.phoenix_mcp.edition import VERSION_RESTORERS
 from custom_components.phoenix_mcp.esphome_builder import BuilderCommandError, BuilderResult, BuilderUnavailable
 from custom_components.phoenix_mcp.esphome_yaml import redact_esphome_text
-from custom_components.phoenix_mcp.mesa import async_setup_mesa
-from custom_components.phoenix_mcp.mesa_core import MetadataOrigin, SemanticProfile
 from custom_components.phoenix_mcp.pro import esphome_write
 from custom_components.phoenix_mcp.pro.esphome_splice import (
     EsphomeWriteRefused, esphome_shown_file, esphome_splice_text,
 )
 from custom_components.phoenix_mcp.tool_catalog import build_mcp_tool_list
-from custom_components.phoenix_mcp.tool_common import MESA_DENIED_MESSAGE
+from custom_components.phoenix_mcp.tool_common import RULE_DENIED_MESSAGE
 from custom_components.phoenix_mcp.tool_dispatch import _call_tool, async_execute_approved_tool
 from custom_components.phoenix_mcp.tools.restore import async_restore_version
 from custom_components.phoenix_mcp.version_store import VersionStore
@@ -86,7 +84,7 @@ class ApprovalStore:
         self.pending = approvals
 
     def get_settings(self):
-        return SimpleNamespace(mesa_mode="off", notify_on_approval=False)
+        return SimpleNamespace(notify_on_approval=False)
 
 
 def _key(mode: str = "allow", *, tree: PermissionTree | None = None, **caps) -> AccessKeyRecord:
@@ -99,7 +97,7 @@ def _key(mode: str = "allow", *, tree: PermissionTree | None = None, **caps) -> 
 
 
 def _data() -> PhoenixData:
-    return PhoenixData(store=ApprovalStore(), rate_limiter=MagicMock(), audit=MagicMock(), versions=VersionStore(), mesa=None)
+    return PhoenixData(store=ApprovalStore(), rate_limiter=MagicMock(), audit=MagicMock(), versions=VersionStore())
 
 
 def _text(result: dict) -> str:
@@ -823,28 +821,21 @@ async def test_an_offline_device_card_never_promises_a_file_only_rename(hass, es
 
 
 # ---------------------------------------------------------------------------
-# MESA
+# Guardrails
 # ---------------------------------------------------------------------------
 
 
-async def _mesa_data(hass, mode: str = "enforced") -> PhoenixData:
+async def _rules_data(hass) -> PhoenixData:
     store = MagicMock(spec=AccessKeyStore)
     pending: list = []
     store.async_lock = asyncio.Lock()
     store.async_save = AsyncMock()
-    store.get_settings.return_value = GlobalSettings(mesa_mode=mode)
+    store.get_settings.return_value = GlobalSettings()
     store.get_pending_approvals.side_effect = lambda: pending
     store.set_pending_approvals.side_effect = lambda rows: pending.__setitem__(slice(None), rows)
-    data = PhoenixData(store=store, rate_limiter=MagicMock(), audit=MagicMock(), mesa=await async_setup_mesa(hass, mode))
+    data = PhoenixData(store=store, rate_limiter=MagicMock(), audit=MagicMock())
     hass.data[DOMAIN] = data
     return data
-
-
-def _profile(key: str, mode: str) -> SemanticProfile:
-    return SemanticProfile.from_dict(
-        key, {"semantic_profile": {"operational_boundaries": {"control_mode": mode, "control_reason": "fixture"}}},
-        default_origin=MetadataOrigin.USER,
-    )
 
 
 def _second_entity(hass, esphome_entries) -> str:
@@ -853,10 +844,10 @@ def _second_entity(hass, esphome_entries) -> str:
 
 
 @pytest.mark.parametrize("via_executor", [False, True], ids=["tool", "executor"])
-async def test_one_prohibited_entity_refuses_the_rename(hass, esphome_dir, esphome_entries, via_executor):
+async def test_one_read_only_entity_refuses_the_rename(hass, esphome_dir, esphome_entries, via_executor):
     entity_id = _second_entity(hass, esphome_entries)
-    data = await _mesa_data(hass)
-    data.mesa.store.set(entity_id, _profile(entity_id, "prohibited"))
+    data = await _rules_data(hass)
+    await data.rules.async_set(hass, "entities", entity_id, "read_only")
     builder = Builder(esphome_dir, **{"devices/rename": RENAMED})
     with patch(_DASHBOARD, return_value=firmware_dash()), patch(_COMMAND, builder):
         if via_executor:
@@ -864,14 +855,14 @@ async def test_one_prohibited_entity_refuses_the_rename(hass, esphome_dir, espho
             result = await _execute_rename_esphome_device({"file": FILE, "new_name": "new-name"}, _key(), hass, data)
         else:
             result = await _call_tool("rename_esphome_device", {"file": FILE, "new_name": "new-name"}, _key(), hass, data)
-    assert result[1] == "denied" and _text(result[0]) == MESA_DENIED_MESSAGE
+    assert result[1] == "denied" and _text(result[0]) == RULE_DENIED_MESSAGE
     assert "devices/rename" not in builder.commands and data.store.get_pending_approvals() == []
 
 
-async def test_a_mesa_confirm_is_approved_once_and_not_past_a_tightened_policy(hass, esphome_dir, esphome_entries):
+async def test_a_confirm_guardrail_is_approved_once_and_not_past_a_tightened_one(hass, esphome_dir, esphome_entries):
     entity_id = _second_entity(hass, esphome_entries)
-    data = await _mesa_data(hass)
-    data.mesa.store.set(entity_id, _profile(entity_id, "confirm"))
+    data = await _rules_data(hass)
+    await data.rules.async_set(hass, "entities", entity_id, "confirm")
     key, builder = _key(), Builder(esphome_dir, **{"devices/rename": RENAMED})
     with patch(_DASHBOARD, return_value=firmware_dash()), patch(_COMMAND, builder):
         pending = await _call_tool("rename_esphome_device", {"file": FILE, "new_name": "new-name"}, key, hass, data,
@@ -884,16 +875,16 @@ async def test_a_mesa_confirm_is_approved_once_and_not_past_a_tightened_policy(h
         assert refused[1] == "denied"
         done = await async_execute_approved_tool("rename_esphome_device", approval["args"], key, hass, data)
         assert done[1] == "allowed" and builder.commands.count("devices/rename") == 1
-        data.mesa.store.set(entity_id, _profile(entity_id, "prohibited"))
+        await data.rules.async_set(hass, "entities", entity_id, "read_only")
         again = await async_execute_approved_tool("rename_esphome_device", approval["args"], key, hass, data)
     assert again[1] == "denied" and builder.commands.count("devices/rename") == 1
 
 
-async def test_the_file_tools_act_on_no_entity_for_mesa(hass, esphome_dir, esphome_entries):
+async def test_the_file_tools_act_on_no_entity_for_the_guardrails(hass, esphome_dir, esphome_entries):
     entity_id = _second_entity(hass, esphome_entries)
-    data = await _mesa_data(hass)
+    data = await _rules_data(hass)
     data.versions = VersionStore()
-    data.mesa.store.set(entity_id, _profile(entity_id, "prohibited"))
+    await data.rules.async_set(hass, "entities", entity_id, "read_only")
     result = await _set(hass, _key(), data, Builder(esphome_dir), edit=lambda text: text + "logger:\n")
     assert result[1] == "allowed"
 

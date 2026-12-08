@@ -2,7 +2,7 @@
 
 [English](README.md) | [Español](README.es.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Deutsch](README.de.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-Hant.md) | **日本語** | [한국어](README.ko.md) | [Русский](README.ru.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Norsk Bokmål](README.nb.md) | [Suomi](README.fi.md)
 
-Phoenix MCP Pro は、Home Assistant のマーケットプレイスの制限を受けない [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) です。同じコードからビルドされた同じ統合で、アクセスキー、権限、MESA ルール、承認もすべて同じです。
+Phoenix MCP Pro は、Home Assistant のマーケットプレイスの制限を受けない [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) です。同じコードからビルドされた同じ統合で、アクセスキー、権限、ガードレール、承認もすべて同じです。
 
 ## Pro で追加されるもの
 

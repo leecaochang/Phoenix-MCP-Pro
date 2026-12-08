@@ -19,10 +19,10 @@ from .pro.tool_defs import (
 )
 
 _NEEDS_BUILDER = "needs a running Device Builder; Pro's own tests approve it against a fake one"
-_DEVICE_FILE = "an ESPHome device file; the device runs its old firmware until an install, which MESA judges"
+_DEVICE_FILE = "an ESPHome device file; the device runs its old firmware until an install, which the guardrails judge"
 _YAML_CONFIG = (
     "configuration text, actuating nothing until it runs; an automation, script, scene or host command "
-    "it changes meets the authoring tools' capability, scope and review checks, which apply no MESA either"
+    "it changes meets the authoring tools' capability, scope and review checks, which apply no guardrail either"
 )
 
 EDITION_SPEC = EditionSpec(
@@ -57,7 +57,7 @@ EDITION_SPEC = EditionSpec(
         RESTORE_ESPHOME_VERSION: _NEEDS_BUILDER,
         SET_ESPHOME_SECRET: "runs only with the value an approver types; Pro's own tests approve it",
     },
-    mesa_exempt_tools={
+    rule_exempt_tools={
         WRITE_FILE: "a text file under www/, themes/ or custom_templates/; it actuates nothing",
         SET_YAML_CONFIG: _YAML_CONFIG,
         PATCH_YAML_CONFIG: _YAML_CONFIG,
@@ -66,12 +66,12 @@ EDITION_SPEC = EditionSpec(
         SET_ESPHOME_AUTOMATION: _DEVICE_FILE,
         DELETE_ESPHOME_AUTOMATION: _DEVICE_FILE,
         RESTORE_ESPHOME_VERSION: _DEVICE_FILE,
-        CREATE_ESPHOME_DEVICE: "a new ESPHome device file no device runs yet; installing it is judged by MESA",
-        SET_ESPHOME_SECRET: "a value in the ESPHome secrets.yaml; a device uses it only after an install, which MESA judges",
+        CREATE_ESPHOME_DEVICE: "a new ESPHome device file no device runs yet; the guardrails judge installing it",
+        SET_ESPHOME_SECRET: "a value in the ESPHome secrets.yaml; a device uses it only after an install, which the guardrails judge",
         DELETE_ESPHOME_YAML: "archives an ESPHome device file; the device and its entities are untouched",
         SET_CORE_CONFIG: "Home Assistant's core configuration (location, time zone, units); it actuates no entity",
     },
-    mesa_exempt_actuators={
+    rule_exempt_actuators={
         "pro/files.py::_execute_write_file": "frontend.reload_themes after a theme file is written; no entity target",
         "pro/health_core_settings.py::_reload_core_config": "homeassistant.reload_core_config after a Health repair set a core setting; no entity target",
         "pro/health_repairs.py::_reload_groups": "group.reload after a Health repair removed missing group members; no entity target",

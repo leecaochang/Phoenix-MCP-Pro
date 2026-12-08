@@ -204,7 +204,7 @@ async def esphome_builder_dry_run(hass: HomeAssistant, url: str, command: str, a
             f"this change needs Device Builder {ESPHOME_DRY_RUN_MIN_BUILDER} or later to preview it without saving; "
             "update the ESPHome Device Builder app")
     # The command arrives as a variable: with the draft text it is a read, which the marking scan
-    # in test_mesa_device_actions only counts by literal name.
+    # in test_rules_device_actions only counts by literal name.
     return await esphome_tools.async_builder_command(
         hass, url, command, args, timeout_seconds=ESPHOME_BUILDER_REQUEST_TIMEOUT_SECONDS)
 

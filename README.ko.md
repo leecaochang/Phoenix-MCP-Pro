@@ -2,7 +2,7 @@
 
 [English](README.md) | [Español](README.es.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Deutsch](README.de.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md) | **한국어** | [Русский](README.ru.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Norsk Bokmål](README.nb.md) | [Suomi](README.fi.md)
 
-Phoenix MCP Pro는 Home Assistant 마켓플레이스의 제한이 없는 [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP)입니다. 같은 코드로 빌드한 같은 통합 구성 요소이며, 액세스 키, 권한, MESA 규칙, 승인도 모두 같습니다.
+Phoenix MCP Pro는 Home Assistant 마켓플레이스의 제한이 없는 [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP)입니다. 같은 코드로 빌드한 같은 통합 구성 요소이며, 액세스 키, 권한, 가드레일, 승인도 모두 같습니다.
 
 ## Pro가 추가하는 기능
 

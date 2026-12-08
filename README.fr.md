@@ -2,7 +2,7 @@
 
 [English](README.md) | [Español](README.es.md) | **Français** | [Italiano](README.it.md) | [Deutsch](README.de.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Русский](README.ru.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Norsk Bokmål](README.nb.md) | [Suomi](README.fi.md)
 
-Phoenix MCP Pro est [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) sans les restrictions du Marketplace de Home Assistant. C’est la même intégration, construite à partir du même code, avec les mêmes clés d’accès, autorisations, règles MESA et approbations.
+Phoenix MCP Pro est [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) sans les restrictions du Marketplace de Home Assistant. C’est la même intégration, construite à partir du même code, avec les mêmes clés d’accès, autorisations, garde-fous et approbations.
 
 ## Ce que Pro ajoute
 

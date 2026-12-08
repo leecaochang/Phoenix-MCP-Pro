@@ -2,7 +2,7 @@
 
 [English](README.md) | [Español](README.es.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Deutsch](README.de.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Русский](README.ru.md) | **Svenska** | [Dansk](README.da.md) | [Norsk Bokmål](README.nb.md) | [Suomi](README.fi.md)
 
-Phoenix MCP Pro är [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) utan begränsningarna i Marknadsplatsen för Home Assistant. Det är samma integration, byggd från samma kod, med samma åtkomstnycklar, behörigheter, MESA-regler och godkännanden.
+Phoenix MCP Pro är [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) utan begränsningarna i Marknadsplatsen för Home Assistant. Det är samma integration, byggd från samma kod, med samma åtkomstnycklar, behörigheter, skyddsräcken och godkännanden.
 
 ## Det här lägger Pro till
 

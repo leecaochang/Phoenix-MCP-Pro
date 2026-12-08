@@ -2,7 +2,7 @@
 
 [English](README.md) | [Español](README.es.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Deutsch](README.de.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | **简体中文** | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Русский](README.ru.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Norsk Bokmål](README.nb.md) | [Suomi](README.fi.md)
 
-Phoenix MCP Pro 是不受 Home Assistant 市场限制的 [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP)。它是同一个集成，由同一套代码构建，访问密钥、权限、MESA 规则和审批都完全相同。
+Phoenix MCP Pro 是不受 Home Assistant 市场限制的 [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP)。它是同一个集成，由同一套代码构建，访问密钥、权限、护栏和审批都完全相同。
 
 ## Pro 新增的内容
 

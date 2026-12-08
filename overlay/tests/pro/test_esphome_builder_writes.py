@@ -84,7 +84,7 @@ class ApprovalStore:
         self.pending = approvals
 
     def get_settings(self):
-        return SimpleNamespace(mesa_mode="off", notify_on_approval=False)
+        return SimpleNamespace(notify_on_approval=False)
 
 
 def _key(mode: str = "allow", *, tree: PermissionTree | None = None, **caps) -> AccessKeyRecord:
@@ -101,7 +101,7 @@ def _outside() -> AccessKeyRecord:
 
 
 def _data() -> PhoenixData:
-    return PhoenixData(store=ApprovalStore(), rate_limiter=MagicMock(), audit=MagicMock(), versions=VersionStore(), mesa=None)
+    return PhoenixData(store=ApprovalStore(), rate_limiter=MagicMock(), audit=MagicMock(), versions=VersionStore())
 
 
 def _text(result) -> str:

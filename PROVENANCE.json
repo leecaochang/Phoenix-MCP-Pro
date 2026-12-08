@@ -1,6 +1,6 @@
 {
   "core_repository": "https://github.com/leecaochang/Phoenix-MCP",
-  "core_commit": "510bb5db5c67f5aa96efc3dd8e1ea37ffa53f40d",
+  "core_commit": "485ce7b1ff7ef3f8d018e79018ef730dbde14d5e",
   "version": "2.4.0",
   "files": {
     "__init__.py": "be192aac0d365e542029474e5b742c49cdcb17af18c1920e25a604cbb632dca9",
@@ -314,7 +314,7 @@
     "tools/registry.py": "958bbd716763880a765f969f4ede468d54549d4e01cfd22b782cd127b51ed4c6",
     "tools/repair_fix.py": "b8464cbe5836641d2f5c3dfbfd87b302cfb3e3f1d25da179374553199c146e53",
     "tools/restore.py": "4e460d2bbb21c5f3ef155833b366f5bae213470a97f1cba6d7696707babec688",
-    "tools/service.py": "53cba4d19b2b32c042aa0ae4d19ce90bb1e35d6e320e18c7dc42c6401fa2db09",
+    "tools/service.py": "fbd9d22d5f23d53abc94b7fc216f922c1564e6a1d987f78ad87fe5f6be3175ce",
     "tools/statistics_repair.py": "41bdbf09528bdab37ece57f229c50b5df7548ff15d9be1cb37b8016d741b8498",
     "tools/system.py": "58d09c96348a63ea040703d349d57ed05d7e9f3bceac65bdfe1147c9952ab7f2",
     "tools/todo.py": "cd53acd007e3702f7c197ef39fb16345d2162e204708da871c49d538e386dca0",

@@ -44,7 +44,7 @@ from custom_components.phoenix_mcp.tools.restore import async_restore_configurat
 from custom_components.phoenix_mcp.ws_dispatch import LovelaceResources
 
 ACTIONS = ("recorder_exclude", "recorder_keep_days", "group_prune", "trusted_networks_remove", "secret_move", "remote_code_remove",
-           "core_country", "core_currency", "core_unit_system")
+           "core_country", "core_currency", "core_unit_system", "reinstall_integration")
 
 # Approval summaries the core catalog does not carry yet; a no-op once it does.
 _SUMMARIES = {

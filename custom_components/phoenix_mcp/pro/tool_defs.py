@@ -47,6 +47,7 @@ CREATE_ESPHOME_DEVICE = "create_esphome_device"
 RESTORE_ESPHOME_VERSION = "restore_esphome_version"
 SET_ESPHOME_SECRET = "set_esphome_secret"
 SET_CORE_CONFIG = "set_core_config"
+REINSTALL_INTEGRATION = "reinstall_integration"
 
 _YAML_FILE = {
     "type": "string",
@@ -525,6 +526,28 @@ TOOL_DEFS = (
             "additionalProperties": False,
         },
     },
+    {
+        "name": REINSTALL_INTEGRATION,
+        "description": (
+            "Ask an administrator to reinstall an integration from the Home Assistant Marketplace: the Marketplace "
+            "downloads the version already installed again and replaces its files. Use it when an integration "
+            "cannot set up because Home Assistant can't find or read its files; reloading cannot help then. Only "
+            "the installed version, never an upgrade (install an update through its update entity). Only an "
+            "integration the Marketplace installed; a built-in or hand-copied integration, and Phoenix MCP "
+            "itself, are refused. Every call waits for an administrator to approve it in Review. Home Assistant "
+            "loads the new files at its next restart, which this tool does not start."
+        ),
+        "cap": "cap_restart",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "domain": {"type": "string", "minLength": 1, "maxLength": 128,
+                           "description": "The integration's domain, as list_integrations gives it, e.g. uix."},
+            },
+            "required": ["domain"],
+            "additionalProperties": False,
+        },
+    },
 )
 
 _WRITE_HINTS = {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False}
@@ -547,6 +570,8 @@ TOOL_ANNOTATIONS = MappingProxyType({
     SET_ESPHOME_SECRET: {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False},
     # The old values are not kept anywhere Phoenix can restore them from.
     SET_CORE_CONFIG: _WRITE_HINTS,
+    # Downloading the same version again leaves the same files; its reply carries nothing written outside the home.
+    REINSTALL_INTEGRATION: _WRITE_HINTS,
 })
 
 TOOL_EXAMPLES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
@@ -578,4 +603,5 @@ TOOL_EXAMPLES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     RESTORE_ESPHOME_VERSION: {"file": "living-room.yaml", "sha": "3f9c2e1a7b4d"},
     SET_ESPHOME_SECRET: {"name": "garage_api_key"},
     SET_CORE_CONFIG: {"time_zone": "Europe/Amsterdam", "unit_system": "metric"},
+    REINSTALL_INTEGRATION: {"domain": "uix"},
 })

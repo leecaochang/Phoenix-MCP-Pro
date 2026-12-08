@@ -13,7 +13,7 @@ from .pro.split_hook import SPLIT_FILE_AUTHORING
 from .pro.tool_defs import (
     ADD_ESPHOME_COMPONENT, CAP_CORE_CONFIG, CAP_DEBUG_READ, CAP_ESPHOME_WRITE, CAP_FILE_WRITE, CAP_YAML_WRITE,
     CAPABILITIES, CREATE_ESPHOME_DEVICE, DELETE_ESPHOME_AUTOMATION,
-    DELETE_ESPHOME_YAML, PATCH_YAML_CONFIG, RENAME_ESPHOME_DEVICE, RESTORE_ESPHOME_VERSION, SET_CORE_CONFIG,
+    DELETE_ESPHOME_YAML, PATCH_YAML_CONFIG, REINSTALL_INTEGRATION, RENAME_ESPHOME_DEVICE, RESTORE_ESPHOME_VERSION, SET_CORE_CONFIG,
     SET_ESPHOME_AUTOMATION, SET_ESPHOME_SECRET, SET_ESPHOME_YAML, SET_YAML_CONFIG, TOOL_ANNOTATIONS, TOOL_DEFS,
     TOOL_EXAMPLES, WRITE_FILE,
 )
@@ -38,6 +38,8 @@ EDITION_SPEC = EditionSpec(
         "automations/upsert", "automations/delete", "devices/create", "version_history/restore",
         "config/set_secret",
     }),
+    # The Marketplace's repository list and install, for reinstall_integration and its Health repair only.
+    ws_commands=frozenset({"marketplace/repositories/list", "marketplace/repository/install"}),
     recovery_caps=(CAP_FILE_WRITE, CAP_YAML_WRITE),
     tool_examples=TOOL_EXAMPLES,
     approval_seeds={
@@ -56,6 +58,7 @@ EDITION_SPEC = EditionSpec(
         CREATE_ESPHOME_DEVICE: _NEEDS_BUILDER,
         RESTORE_ESPHOME_VERSION: _NEEDS_BUILDER,
         SET_ESPHOME_SECRET: "runs only with the value an approver types; Pro's own tests approve it",
+        REINSTALL_INTEGRATION: "needs a Marketplace that installed the integration; Pro's own tests approve it",
     },
     rule_exempt_tools={
         WRITE_FILE: "a text file under www/, themes/ or custom_templates/; it actuates nothing",
@@ -107,7 +110,8 @@ EDITION_SPEC = EditionSpec(
     # Settings > Logs can keep every integration's debug records; this capability at Allow reads them.
     debug_wide_read_cap=CAP_DEBUG_READ,
     health_repair_actions=("recorder_exclude", "recorder_keep_days", "group_prune", "trusted_networks_remove", "secret_move",
-                           "remote_code_remove", "core_country", "core_currency", "core_unit_system"),
+                           "remote_code_remove", "core_country", "core_currency", "core_unit_system",
+                           "reinstall_integration"),
     health_repair_text=(
         "Phoenix MCP Pro adds recorder_exclude, which adds the entity to the Recorder's excluded entities; "
         "recorder_keep_days, which shortens a longer recorder purge_keep_days to the 10-day default; "
@@ -117,6 +121,8 @@ EDITION_SPEC = EditionSpec(
         "Home Assistant's pages load code from. Each changes only what its finding names; all but group_prune take "
         "effect after a restart. core_country, core_currency and core_unit_system answer Home Assistant's own repairs "
         "for an unset country, a historic currency and the imperial unit system with the one value the home points "
-        "to (the time zone's country, the country's currency, US customary units) and take effect at once."
+        "to (the time zone's country, the country's currency, US customary units) and take effect at once. "
+        "reinstall_integration has the Marketplace download an integration's installed version again when its "
+        "files are missing or unreadable; it takes effect after a restart."
     ),
 )

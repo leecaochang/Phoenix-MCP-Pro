@@ -7,6 +7,10 @@ exactly; inside an approved run it also refuses a file that differs from what Re
 scan hook offers a repair as a finding's fix only where that plan succeeds, and leaves every other
 finding with its manual step.
 
+reinstall_integration is no YAML edit: for an integration that cannot set up because its files are
+missing or unreadable, the Marketplace downloads the installed version again (integration_reinstall),
+and Home Assistant loads it at the next restart.
+
 recorder_exclude, group_prune, trusted_networks_remove and remote_code_remove edit one file
 (health_repair_plans); secret_move writes the file and secrets.yaml (health_secret_move). The
 http_bans repair is not offered: Home Assistant moved its web server settings out of YAML, which
@@ -16,6 +20,7 @@ it reads only once and then ignores.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 import logging
 from typing import Any
 
@@ -25,12 +30,13 @@ from homeassistant.helpers import entity_registry as er
 from ..access_key_store import AccessKeyRecord
 from ..data import PhoenixData
 from ..edition import register_health_finding_fixer, register_health_repair
-from ..edition_types import HealthRepair
+from ..edition_types import HealthRepair, HealthRepairFailed
 from ..health.findings import Finding
 from ..health.fixes import security_fix
 from ..health.frontend_code import OBJECT_KIND as FRONTEND_CODE, PROBLEM as REMOTE_CODE
 from ..health.frontend_code import _module_urls, _own_hosts, _panel_urls, remote_address
 from ..request_authority import AuthorityChangedError, check_request_authority
+from ..tool_common import _tool_refused_before_write
 from ..ws_dispatch import async_lovelace_resources
 from .health_repair_plans import (
     RECORDER_DEFAULT_KEEP_DAYS, plan_group_prune, plan_recorder_exclude, plan_recorder_keep_days, plan_remote_code_remove,
@@ -39,6 +45,7 @@ from .health_repair_plans import (
 from .health_core_settings import ACTION_FIELDS, ISSUE_ACTIONS, plan_core_setting, proposed
 from .health_repair_yaml import RepairRefused
 from .health_secret_move import plan_secret_move
+from .integration_reinstall import Reinstall, ReinstallRefused, plan_reinstall
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -127,6 +134,34 @@ async def _remote_code_remove(target: str, hass: HomeAssistant, data: Any, findi
     return await hass.async_add_executor_job(plan_remote_code_remove, hass, target, own)
 
 
+@dataclass(frozen=True)
+class _HealthReinstall:
+    """A reinstall as a Health repair: Review shows the repository and version, approval runs the install."""
+
+    subject: Reinstall
+
+    @property
+    def binding(self) -> dict[str, str]:
+        return self.subject.binding
+
+    def diff(self) -> dict:
+        return self.subject.diff("health_repair.reinstall_integration")
+
+    async def apply(self, hass: HomeAssistant, data: PhoenixData, access_key: AccessKeyRecord) -> dict[str, Any]:
+        try:
+            return await self.subject.install(hass)
+        except ReinstallRefused as err:
+            raise HealthRepairFailed((_tool_refused_before_write(str(err)), "invalid_request",
+                                      self.subject.domain)) from None
+
+
+async def _reinstall(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    try:
+        return _HealthReinstall(await plan_reinstall(hass, target))
+    except ReinstallRefused as err:
+        raise RepairRefused(str(err)) from None
+
+
 PLANS: dict[str, Plan] = {
     "recorder_exclude": _recorder_exclude,
     "recorder_keep_days": _recorder_keep_days,
@@ -134,6 +169,7 @@ PLANS: dict[str, Plan] = {
     "trusted_networks_remove": _trusted_networks_remove,
     "secret_move": _secret_move,
     "remote_code_remove": _remote_code_remove,
+    "reinstall_integration": _reinstall,
     **{action: _core_setting(action) for action in ACTION_FIELDS},
 }
 
@@ -182,6 +218,9 @@ def _offer(hass: HomeAssistant, finding: Finding) -> tuple[str, str] | None:
         return "secret_move", finding.object_id
     if finding.object_kind == FRONTEND_CODE and finding.problem == REMOTE_CODE and finding.manual == "remote_code_yaml":
         return "remote_code_remove", finding.object_id
+    # Its files are missing or unreadable (health/sections.py): the Marketplace can download them again.
+    if finding.problem == "integration_broken" and finding.manual == "reinstall_integration":
+        return "reinstall_integration", str(finding.params.get("domain") or "")
     return None
 
 

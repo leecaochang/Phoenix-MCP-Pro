@@ -28,6 +28,7 @@ from ..const import CAP_DENY, MAX_FILE_BYTES, REDACTION_PLACEHOLDER_RE, REDACTIO
 from ..data import PhoenixData
 from ..esphome_yaml import mask_yaml_text
 from ..request_authority import write_boundary
+from ..rules_gate import authored_guardrails
 from ..tool_common import (
     _CAP_FORBIDDEN_MESSAGE, _bind_reviewed, _gate, _noting_reviewed_actions, _record_version, _restore_ctx,
     _reviewed_conflict, _tool_error, _tool_refused_before_write, _tool_success, _truncate,
@@ -42,7 +43,7 @@ from . import yaml_patch
 from .files import _read, apply_file, file_snapshot
 from .tool_defs import CAP_YAML_WRITE, PATCH_YAML_CONFIG, SET_YAML_CONFIG
 from .yaml_mounts import (
-    AUTHORED_KEYS, REVIEWED_KEYS, WriteReach, declared_entry_removals, mount_refusal, patch_declared_removals,
+    AUTHORED_KEYS, REVIEWED_KEYS, TEMPLATE_ACTION_CAP, WriteReach, declared_entry_removals, mount_refusal, patch_declared_removals,
     protected_refusal, removal_refusal, removed_list_entries, removed_top_level_keys, write_reach,
 )
 
@@ -180,6 +181,12 @@ def _scenes(values: list[Any]) -> list[dict]:
             if isinstance(item, dict)]
 
 
+def _template_actions(values: list[Any]) -> list[dict]:
+    """The template entries that run an action: a list of entries, or one entry per included file."""
+    return [item for value in values for item in (value if isinstance(value, list) else [value])
+            if isinstance(item, dict) and ("action" in item or "actions" in item)]
+
+
 async def _reach(hass: HomeAssistant, target: str, rel: str, before: str | None, after: str) -> WriteReach:
     return await hass.async_add_executor_job(write_reach, hass.config.config_dir, target, rel, before, after)
 
@@ -196,6 +203,8 @@ def _reach_refusal(
     if reach.unreadable:
         return _refused(_UNREADABLE_REACH, tool), []
     caps = [AUTHORED_KEYS[key] for key in sorted(reach.keys & AUTHORED_KEYS.keys())]
+    if _template_actions(reach.after.get("template", [])) != _template_actions(reach.before.get("template", [])):
+        caps.append(TEMPLATE_ACTION_CAP)
     if "scene" in reach.keys:
         before, after = _scenes(reach.before.get("scene", [])), _scenes(reach.after.get("scene", []))
         for scene in (scene for scene in after if scene not in before):
@@ -226,7 +235,14 @@ async def authoring_checks(
         if key in reach.keys and (message := await async_template_refusal(
                 reach.after.get(key), hass, data, reach.before.get(key))):
             return (_tool_error(message), "invalid_request", tool), CAP_YAML_WRITE, []
-    actions = sorted(reviewed_actions(dict(reach.after)) - reviewed_actions(dict(reach.before)))
+    # What any saved call acts on is judged when it is written, as the authoring tools judge it: an
+    # automation, script, intent script or template action alike, and any other key that holds calls.
+    message, held = authored_guardrails(
+        hass, access_key, [value for values in reach.after.values() for value in values],
+        [value for values in reach.before.values() for value in values])
+    if message:
+        return (_tool_error(message), "denied", tool), CAP_YAML_WRITE, []
+    actions = sorted({*reviewed_actions(dict(reach.after)) - reviewed_actions(dict(reach.before)), *held})
     actions += sorted(key for key in reach.keys & REVIEWED_KEYS
                       if any(value not in (None, {}, []) for value in reach.after.get(key, [])))
     return None, strictest_capability(access_key, CAP_YAML_WRITE, *caps) or CAP_YAML_WRITE, actions

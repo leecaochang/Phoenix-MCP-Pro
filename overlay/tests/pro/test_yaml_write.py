@@ -608,6 +608,60 @@ async def test_scripts_and_scenes_need_their_own_capability(hass, authored, rel,
     assert outcome == "allowed" and _read(authored, rel) == content
 
 
+INTENT = "UnlockDoor:\n  action:\n    - action: lock.unlock\n      target:\n        entity_id: lock.front_door\n"
+TEMPLATE_TRIGGER = (
+    "- trigger:\n    - trigger: time\n      at: '03:00:00'\n  action:\n    - action: lock.unlock\n"
+    "      target:\n        entity_id: lock.front_door\n  sensor:\n    - name: x\n      state: '1'\n"
+)
+TEMPLATE_PLAIN = "- sensor:\n    - name: x\n      state: '1'\n"
+
+
+@pytest.mark.parametrize("rel,line,before,content,cap", [
+    ("intents.yaml", "intent_script: !include intents.yaml\n", "{}\n", INTENT, "cap_script_write"),
+    ("templates.yaml", "template: !include templates.yaml\n", "[]\n", TEMPLATE_TRIGGER, "cap_automation_write"),
+])
+async def test_an_intent_script_and_a_template_action_need_the_capability_that_runs_the_same_action(
+        hass, authored, rel, line, before, content, cap):
+    _write(authored, "configuration.yaml", _read(authored, "configuration.yaml") + line)
+    _write(authored, rel, before)
+    _, outcome, _ = await _set(hass, _grant(**{cap: "deny"}), _data(), file=rel, content=content,
+                               expected_hash=_hash(authored, rel))
+    assert outcome == "denied" and _read(authored, rel) == before
+    _, outcome, _ = await _set(hass, _grant(**{cap: "allow"}), _data(), file=rel, content=content,
+                               expected_hash=_hash(authored, rel))
+    assert outcome == "allowed" and _read(authored, rel) == content
+
+
+async def test_a_template_without_an_action_needs_no_authoring_capability(hass, authored):
+    _write(authored, "configuration.yaml", _read(authored, "configuration.yaml") + "template: !include templates.yaml\n")
+    _write(authored, "templates.yaml", "[]\n")
+    _, outcome, _ = await _set(hass, _grant(cap_automation_write="deny", cap_script_write="deny"), _data(),
+                               file="templates.yaml", content=TEMPLATE_PLAIN, expected_hash=_hash(authored, "templates.yaml"))
+    assert outcome == "allowed"
+
+
+async def test_a_yaml_write_cannot_call_an_entity_a_guardrail_refuses_or_holds(hass, authored):
+    """What a saved automation or script calls is judged when it is written, as the authoring tools do."""
+    from custom_components.phoenix_mcp.const import DOMAIN
+
+    data, key = _data(), _grant(cap_automation_write="allow")
+    hass.data[DOMAIN] = data
+    await data.rules.async_set(hass, "entities", "lock.front_door", "read_only")
+    _, outcome, _ = await _set(hass, key, data, file="automations.yaml", content=UNLOCK,
+                               expected_hash=_hash(authored, "automations.yaml"))
+    assert outcome == "denied" and _read(authored, "automations.yaml") == "[]\n"
+    await data.rules.async_set(hass, "entities", "lock.front_door", "confirm")
+    _, outcome, _ = await _set(hass, key, data, file="automations.yaml", content=UNLOCK,
+                               expected_hash=_hash(authored, "automations.yaml"))
+    assert outcome == "pending_approval" and _read(authored, "automations.yaml") == "[]\n"
+    await data.rules.async_set(hass, "entities", "lock.front_door", None)
+    data = _data()
+    hass.data[DOMAIN] = data
+    _, outcome, _ = await _set(hass, key, data, file="automations.yaml", content=UNLOCK,
+                               expected_hash=_hash(authored, "automations.yaml"))
+    assert outcome == "allowed"
+
+
 async def test_the_stricter_mode_gates_and_the_executor_rechecks_it(hass, authored):
     data, key = _data(), _key(cap_automation_write="confirm")
     _, outcome, _ = await _set(hass, key, data, file="automations.yaml", content=LIGHT,

@@ -28,7 +28,11 @@ from ..yaml_includes import (
 # tool needs. A YAML write that changes one meets the same checks.
 AUTHORED_KEYS: Mapping[str, str] = MappingProxyType({
     "automation": "cap_automation_write", "script": "cap_script_write", "scene": "cap_scene_write",
+    # An intent runs its action as a script does, from a voice sentence.
+    "intent_script": "cap_script_write",
 })
+# A template entry that carries a trigger and an action runs that action as an automation does.
+TEMPLATE_ACTION_CAP = "cap_automation_write"
 # Keys that define a host command or a call the core holds for a person's review in any saved
 # configuration. command_line runs a host command as a sensor, switch or cover.
 REVIEWED_KEYS = REVIEWED_ACTION_DOMAINS | frozenset({"command_line"})

@@ -158,3 +158,54 @@ jobs:
         # Guide tests read.
         working-directory: core
         run: npm run test
+
+  rebuild:
+    name: Shipped build matches a rebuild
+    # The provenance job proves the files match PROVENANCE.json, which anyone can re-hash after a
+    # hand edit. This one rebuilds the integration, panel bundles and Guide files from the core
+    # commit PROVENANCE.json names and this repository's overlay, and fails on any difference.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The jobs only read the checkout; keep the job token out of .git/config.
+          persist-credentials: false
+      - name: Read the core commit from PROVENANCE.json
+        id: provenance
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          data = json.load(open("PROVENANCE.json", encoding="utf-8"))
+          print(f"core_repository={data['core_repository'].removeprefix('https://github.com/')}")
+          print(f"core_commit={data['core_commit']}")
+          PY
+      - name: Check out Phoenix MCP at that commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.provenance.outputs.core_repository }}
+          ref: ${{ steps.provenance.outputs.core_commit }}
+          path: core
+          # The core is only read; keep the job token out of its .git/config.
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install the core's test stack where the build looks for it
+        # build_pro.py runs the core's venv/bin/python to regenerate the Tool Reference.
+        run: |
+          python -m venv core/venv
+          core/venv/bin/python -m pip install --upgrade pip
+          core/venv/bin/pip install -r core/requirements_test.txt
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: core/.nvmrc
+          cache: npm
+          cache-dependency-path: core/package-lock.json
+      - name: Install panel dependencies
+        working-directory: core
+        run: npm ci
+      - name: Rebuild and compare with what ships
+        # The overlay's backend is not in this repository, so the build reads the shipped copy of it;
+        # the panel bundles and Guide files are what this compares.
+        run: python scripts/build_pro.py --check --core "${{ steps.provenance.outputs.core_commit }}" --core-repo core

@@ -113,7 +113,24 @@ def export_core(core: Path, commit: str, dest: Path) -> None:
         tar.extractall(dest, filter="data")
 
 
+def unmapped_overlay_files() -> list[str]:
+    """Overlay files no map places in the tree: kept out of the build, so a silent skip would hide them."""
+    files = {source.resolve() for source in REPLACED}
+    folders = [source.resolve() for source in ADDED]
+    stray = []
+    for path in sorted(OVERLAY.rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts or path.name == ".DS_Store":
+            continue
+        real = path.resolve()
+        if real not in files and not any(real.is_relative_to(folder) for folder in folders):
+            stray.append(path.relative_to(ROOT).as_posix())
+    return stray
+
+
 def apply_overlay(tree: Path) -> None:
+    if stray := unmapped_overlay_files():
+        fail("the overlay holds files the build does not place: " + ", ".join(stray[:20])
+             + "; add their folder to REPLACED or ADDED, or remove them")
     for source, target in REPLACED.items():
         if not (tree / target).is_file():
             fail(f"the core has no {target} to replace; the edition seam moved")

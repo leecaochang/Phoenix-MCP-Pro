@@ -19,6 +19,7 @@ import os
 from dataclasses import dataclass
 from typing import Any
 
+from .redaction import _scrub_log_text
 from .request_authority import check_request_authority
 from .const import STORAGE_HELPER_TYPES, WS_REQUEST_CONTROL_FIELDS
 from .component_guard import require_component
@@ -28,6 +29,7 @@ import voluptuous as vol
 from homeassistant.components.websocket_api import const as ws_const
 from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,7 +68,7 @@ _HELPER_DOMAINS = tuple(sorted(STORAGE_HELPER_TYPES))
 ALLOWED_WS_COMMANDS: frozenset[str] = frozenset(
     [f"{domain}/{op}" for domain in _HELPER_DOMAINS for op in ("create", "update", "delete", "list")]
     + [
-        "backup/agents/info", "backup/info", "backup/generate",
+        "backup/agents/info", "backup/info",
         # Core 2026.12's per-entity database usage, read and refreshed by Health's database check
         # (health/sections.py), the only caller; it runs as the Health grant's administrator.
         "recorder/database_usage",
@@ -145,7 +147,13 @@ ALLOWED_WS_COMMANDS: frozenset[str] = frozenset(
 
 
 class WsDispatchError(Exception):
-    """Raised when an in-process WS command cannot be dispatched or fails."""
+    """Raised when an in-process WS command cannot be dispatched or fails.
+
+    Its text can carry what an integration answered, and tools pass it on, so credentials leave it here.
+    """
+
+    def __init__(self, message: object = "", *args: object) -> None:
+        super().__init__(_scrub_log_text(str(message)), *args)
 
 
 class WsCommandNotDispatchedError(WsDispatchError):
@@ -279,7 +287,8 @@ def _validated_message(hass: HomeAssistant, command: str, payload: dict[str, Any
     if schema not in (None, False):
         try:
             msg = schema(msg)
-        except vol.Invalid as err:
+        except (vol.Invalid, HomeAssistantError, TypeError, ValueError) as err:
+            # Core's own validators raise more than vol.Invalid; the command has not run either way.
             raise WsCommandNotDispatchedError(f"Invalid arguments for {command}: {err}") from err
     return handler, msg
 

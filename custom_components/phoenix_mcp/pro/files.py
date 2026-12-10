@@ -11,11 +11,12 @@ theme belongs to the YAML tools, which judge what it configures.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 import contextlib
 import json
 import logging
 import os
-from collections.abc import Callable
+import stat
 
 import yaml
 from homeassistant.core import HomeAssistant
@@ -66,9 +67,27 @@ def _read_current(target: str) -> str | None:
         raise _Unreadable from exc
 
 
+@contextlib.contextmanager
+def keeping_permissions(target: str) -> Iterator[bool]:
+    """Around one atomic write of a file: give it back the permissions it had, as secrets.yaml can be its owner's alone.
+
+    Yields whether to write privately, so the new file is never readable to more accounts than the old one.
+    It writes nothing itself: each writer stays a write site of its own.
+    """
+    try:
+        mode = stat.S_IMODE(os.stat(target).st_mode)
+    except OSError:
+        mode = None  # a new file gets Home Assistant's own permissions
+    yield mode is not None
+    if mode is not None:
+        with contextlib.suppress(OSError):  # a share that keeps no permissions
+            os.chmod(target, mode)
+
+
 def _write_text(target: str, content: str) -> None:
     os.makedirs(os.path.dirname(target), exist_ok=True)
-    write_utf8_file_atomic(target, content)
+    with keeping_permissions(target) as private:
+        write_utf8_file_atomic(target, content, private=private)
 
 
 def _remove_file(target: str) -> None:

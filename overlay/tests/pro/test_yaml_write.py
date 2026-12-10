@@ -966,3 +966,33 @@ async def test_a_yaml_write_waits_for_a_core_authoring_write_of_the_same_file(ha
     await asyncio.gather(*started)
     final = _read(authored, "automations.yaml")
     assert outcome == "allowed" and "alias: Core" in final and "id: lights" in final
+
+
+async def test_a_patch_keeps_the_line_endings_of_a_windows_file(hass, config):
+    """Both a changed value and a new block; a file that mixes endings keeps its other lines as they are."""
+    crlf = CONFIG.replace("\n", "\r\n")
+    _write(config, "configuration.yaml", crlf)
+    _, outcome, _ = await _patch(hass, _key(), _data(), key_path="recorder.purge_keep_days", op="set", content="30",
+                                 expected_hash=_hash(config))
+    assert outcome == "allowed"
+    assert _read(config, "configuration.yaml") == crlf.replace("purge_keep_days: 10", "purge_keep_days: 30")
+    _, outcome, _ = await _patch(hass, _key(), _data(), key_path="logger", op="set",
+                                 content="default: info\nlogs:\n  a.b: debug\n", expected_hash=_hash(config))
+    assert outcome == "allowed"
+    assert "\n" not in _read(config, "configuration.yaml").replace("\r\n", "")
+
+
+@pytest.mark.parametrize("writer", ["files._write_text", "yaml_files._write_text", "health_secret_move._write_secrets"])
+def test_a_rewritten_file_keeps_its_permissions(tmp_path, writer):
+    """A secrets.yaml only its owner may read must not become readable to every account."""
+    from custom_components.phoenix_mcp.pro import files, health_secret_move, yaml_files
+    module, name = writer.split(".")
+    write = getattr({"files": files, "yaml_files": yaml_files, "health_secret_move": health_secret_move}[module], name)
+    for mode in (0o600, 0o640, 0o644):
+        target = tmp_path / f"{mode}.yaml"
+        target.write_text("a: 1\n")
+        target.chmod(mode)
+        write(str(target), "a: 2\n")
+        assert target.read_text() == "a: 2\n" and target.stat().st_mode & 0o777 == mode
+    write(str(tmp_path / "new.yaml"), "a: 1\n")
+    assert (tmp_path / "new.yaml").stat().st_mode & 0o777 == 0o644

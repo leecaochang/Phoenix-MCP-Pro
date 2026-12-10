@@ -26,6 +26,7 @@ from ..yaml_includes import (
     PhoenixSafeLoader, TaggedValue, _refuse_if_abandoned, dump_tagged, encode_tags, in_existing_line_ending,
     is_secrets_file, load_tagged,
 )
+from .files import keeping_permissions
 from .tool_defs import CAP_YAML_WRITE
 from .yaml_mounts import YAML_PROTECTED_SUBTREES, scan_mount_points
 
@@ -170,7 +171,9 @@ def rewrite_hand_written_file(located: LocatedEntry, domain: str, config: dict, 
     if yaml.load(text, Loader=PhoenixSafeLoader) != config:
         return _split_refused(MSG_SPLIT_UNVERIFIED, "io_error")
     _refuse_if_abandoned()
-    write_utf8_file_atomic(os.path.realpath(path), text)
+    real = os.path.realpath(path)
+    with keeping_permissions(real) as private:
+        write_utf8_file_atomic(real, text, private=private)
     return OpResult(ok=True, before=encode_tags(located.config), file=path)
 
 

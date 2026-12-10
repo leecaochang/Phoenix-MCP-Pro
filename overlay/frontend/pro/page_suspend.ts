@@ -51,14 +51,35 @@ export function releaseAbandonedHold(): void {
   if (app?.hass?.suspendWhenHidden === false) setSuspend(app, true);
 }
 
-/** Hold the page against suspension; the returned function ends the hold. */
+// One hold, shared by every turn that runs now.
+let hold: { turns: number; end: () => void } | null = null;
+
+/** Hold the page against suspension until the last turn that asked for it ends. */
 export function keepPageAwakeWhileHidden(): () => void {
+  if (hold === null) {
+    const end = startHold();
+    if (end === null) return () => {};
+    hold = { turns: 0, end };
+  }
+  const mine = hold;
+  mine.turns += 1;
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    mine.turns -= 1;
+    if (mine.turns === 0) mine.end();
+  };
+}
+
+function startHold(): (() => void) | null {
   const app = document.querySelector<HomeAssistantElement>("home-assistant");
-  if (!app?.hass || app.hass.suspendWhenHidden === false) return () => {};
+  if (!app?.hass || app.hass.suspendWhenHidden === false) return null;
   setSuspend(app, false);
   writeHold();
   const beat = window.setInterval(writeHold, HOLD_BEAT_MS);
   const release = () => {
+    hold = null;
     window.removeEventListener("pagehide", release);
     window.clearInterval(beat);
     clearHold();

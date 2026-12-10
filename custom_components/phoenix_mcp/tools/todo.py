@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 from typing import Any, cast
 
 from homeassistant.const import ATTR_SUPPORTED_FEATURES, STATE_UNAVAILABLE
@@ -27,8 +28,10 @@ from ..const import (
     APPROVAL_TARGETS_KEY, REDACTION_PLACEHOLDER_RE, TODO_ITEMS_DEFAULT_LIMIT, TODO_ITEMS_MAX_LIMIT, TODO_TIMEOUT_SECONDS,
 )
 from ..data import PhoenixData
+from ..helpers import log_internal_failure
 from ..household_authority import household_service_kwargs
 from ..policy_engine import Permission, resolve_read
+from ..redaction import scrub_error_text
 from ..request_authority import AuthorityChangedError, check_request_authority, write_boundary
 from ..tool_common import (
     _tool_error, _tool_refused_before_write, _tool_success, _tool_uncertain, fitted_offset_page, longest_fitting,
@@ -39,6 +42,7 @@ from .calendar import _safe_calendar_data
 from .service import TODO_PLACEHOLDER_REFUSAL, _execute_call_service, _tool_call_service
 
 STATUSES = ("needs_action", "completed")
+_LOGGER = logging.getLogger(__name__)
 _TOOL = "set_todo_item"
 _NOT_FOUND = "Todo list not found."
 _UNAVAILABLE = "The list is unavailable, so Home Assistant skips it and returns no items."
@@ -114,7 +118,7 @@ async def _tool_get_todo_items(
         except TimeoutError:
             unreadable.append({"list": entity_id, "reason": "The list did not answer in time."})
         except Exception as exc:  # one list's failure must not hide the others
-            unreadable.append({"list": entity_id, "reason": str(exc)[:200] or type(exc).__name__})
+            unreadable.append({"list": entity_id, "reason": scrub_error_text(exc, 200) or type(exc).__name__})
     check_request_authority()
     still = [entity_id for entity_id in readable if _readable(entity_id, access_key, hass)]
     rows = [row for row in rows if row["list"] in still]
@@ -385,7 +389,8 @@ async def _cleared(
                             "removed_count": len(removing), "removed": [_named(row) for row in removing]}
     try:
         items = await _items(hass, entity_id, list(STATUSES)) if not _unavailable(entity_id, hass) else None
-    except Exception:  # the change was applied; only its confirmation failed
+    except Exception as exc:  # the change was applied; only its confirmation failed
+        log_internal_failure(_LOGGER, "todo_read_back", exc)
         items = None
     if items is None:
         body.update(verified=False, status="unknown", retry_safe=False,
@@ -519,7 +524,8 @@ async def _verified(
         return _tool_uncertain(body), "invalid_request", entity_id
     try:
         items = await _items(hass, entity_id, list(STATUSES))
-    except Exception:  # the change was applied; only its confirmation failed
+    except Exception as exc:  # the change was applied; only its confirmation failed
+        log_internal_failure(_LOGGER, "todo_read_back", exc)
         body.update(applied=True, verified=False, status="unknown", retry_safe=False,
                     note="The change was applied, but the list could not be read back to confirm it.")
         return _tool_uncertain(body), "invalid_request", entity_id

@@ -13,7 +13,7 @@ import json
 import logging
 import os
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant.auth.providers import auth_provider_from_config
@@ -30,6 +30,7 @@ from custom_components.phoenix_mcp.audit import AuditLog
 from custom_components.phoenix_mcp.const import HEALTH_SECURITY_FIX_TOOL
 from custom_components.phoenix_mcp.data import PhoenixData
 from custom_components.phoenix_mcp.edition import EDITION, HEALTH_FINDING_FIXERS, HEALTH_REPAIRS
+from custom_components.phoenix_mcp.edition_types import HealthRepairFailed
 from custom_components.phoenix_mcp.health import security_fix
 from custom_components.phoenix_mcp.health.agent import security_fix_tool
 from custom_components.phoenix_mcp.health.findings import Finding
@@ -351,6 +352,19 @@ async def test_the_country_repair_sets_it_through_core_after_approval(hass, conf
     assert hass.config.country == "DE" and body["value"] == "DE"
     assert approval["diff"]["summary_key"] == "diff.health_repair.core_country"
     assert approval["diff"]["summary_params"] == {"value": "DE"}
+
+
+async def test_no_core_setting_is_offered_where_core_has_no_update_for_it(hass, config, data, admin, monkeypatch):
+    """Home Assistant before 2026.12 would take the approval and then fail; a YAML setting is still offered."""
+    from homeassistant.components.config import core as config_core
+    from homeassistant.core_config import ConfigSource
+    monkeypatch.delattr(config_core, "async_update_config", raising=False)
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    hass.config.country = None
+    assert (await _offered(hass, data, _ha_repair("country_not_configured"))).fix is None
+    hass.config.config_source = ConfigSource.YAML
+    _write(config, "configuration.yaml", "homeassistant:\n  name: Home\n")
+    assert (await _offered(hass, data, _ha_repair("country_not_configured"))).fix is not None
 
 
 async def test_the_currency_repair_sets_the_current_one(hass, config, data, admin):
@@ -774,3 +788,31 @@ async def test_patch_yaml_config_still_refuses_the_protected_spots(hass, config,
         "expected_hash": _file_change_hash(text)}, _yaml_key(), hass, data)
     assert outcome == "invalid_request" and "protected" in _text(result)
     assert _read(config, "configuration.yaml") == text
+
+
+async def test_a_core_setting_is_not_changed_once_the_request_lost_its_authority(hass):
+    from custom_components.phoenix_mcp.pro import health_core_settings as settings
+    from custom_components.phoenix_mcp.request_authority import AuthorityChangedError, execution_guard
+
+    def ended():
+        raise AuthorityChangedError("ended")
+
+    hass.config.country = "US"
+    token = execution_guard.set(ended)
+    try:
+        with pytest.raises(AuthorityChangedError):
+            await settings.CoreChange("core_country", "country", "NL", "US").apply(hass, None, None)
+    finally:
+        execution_guard.reset(token)
+    assert hass.config.country == "US"
+
+
+async def test_a_core_setting_home_assistant_could_not_save_is_not_called_unchanged(hass):
+    from custom_components.phoenix_mcp.pro import health_core_settings as settings
+
+    hass.config.country = "US"
+    with patch.object(type(hass.config), "_async_store", side_effect=OSError("disk full")), \
+            pytest.raises(HealthRepairFailed) as failed:  # Core cannot: a full disk on demand
+        await settings.CoreChange("core_country", "country", "NL", "US").apply(hass, None, None)
+    said = json.dumps(failed.value.result[0])
+    assert hass.config.country == "NL" and "nothing was changed" not in said and "restart brings the old one" in said

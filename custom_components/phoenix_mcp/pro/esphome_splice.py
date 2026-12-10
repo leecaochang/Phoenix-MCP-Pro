@@ -19,6 +19,8 @@ import secrets as secrets_module
 from collections.abc import Callable, Collection, Mapping
 from typing import NamedTuple
 
+import yaml
+
 from ..const import REDACTION_PLACEHOLDER_RE
 from ..esphome_yaml import (
     PackageSource,
@@ -340,11 +342,39 @@ def _esphome_apply(segments: list[EsphomeSegment], replacements: list[tuple[int,
     return [segment for segment in out if segment.text]
 
 
+_ESPHOME_EXPRESSION_RE = re.compile(r"\$\{([^{}]{1,512})\}")
+
+
+def _esphome_computed_secret(text: str) -> str | None:
+    """A substitution holding a !secret that an expression computes with, rather than names alone."""
+    root = _compose(text)
+    if not isinstance(root, yaml.MappingNode):
+        return None
+    held = {key.value for name, block in root.value
+            if isinstance(name, yaml.ScalarNode) and name.value == "substitutions" and isinstance(block, yaml.MappingNode)
+            for key, value in block.value if isinstance(key, yaml.ScalarNode) and value.tag == "!secret"}
+    if not held:
+        return None
+    for match in _ESPHOME_EXPRESSION_RE.finditer(text):
+        expression = match[1].strip()
+        if not expression.isidentifier():
+            for word in re.findall(r"[A-Za-z_]\w*", expression):
+                if word in held:
+                    return word
+    return None
+
+
 def _esphome_check_credentials(
     text: str, segments: list[EsphomeSegment], shown: EsphomeShownFile, secret_values: Collection[str],
     packages: PackageSource | None, restoring: bool,
 ) -> None:
-    """Refuse a credential the agent wrote inline, or a masked one that ended up somewhere else."""
+    """Refuse a credential the agent wrote inline or fed to an expression, or a masked one that ended up
+    somewhere else."""
+    if not restoring and (name := _esphome_computed_secret(text)) is not None:
+        raise EsphomeWriteRefused(
+            f"An expression uses the substitution {name}, which stands for a !secret. ESPHome would print the "
+            "computed value where it masks the secret itself, so use ${" + name + "} alone, under the option that "
+            "takes the credential.")
     scan = _scan_scalars(text, _device_secret_path, _device_secret_key, secret_values, packages)
     for start, end, dotted, replacement in scan.spans:
         if not dotted:

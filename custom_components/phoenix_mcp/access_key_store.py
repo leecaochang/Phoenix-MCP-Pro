@@ -1127,10 +1127,11 @@ class AccessKeyStore:
 
         self._settings = GlobalSettings.from_dict(raw.get("settings", {}))
         # The collection is normalized to a list above, but its MEMBERS are not:
-        # a non-dict entry (string/int) would crash the startup expiry sweep,
-        # which calls entry.get(...) on every member. Discard non-dict members.
+        # a non-dict entry (string/int), or one whose ID or status is no text, would
+        # crash the startup expiry sweep, which reads both of every member. Discard them.
         raw_approvals = raw.get("pending_approvals", [])
-        self._pending_approvals = [a for a in raw_approvals if isinstance(a, dict)]
+        self._pending_approvals = [a for a in raw_approvals if isinstance(a, dict)
+                                   and isinstance(a.get("id"), str) and isinstance(a.get("status", ""), str)]
         approvals_cleaned = len(self._pending_approvals) != len(raw_approvals)
         self._entity_hints = {
             str(k): str(v) for k, v in (raw.get("entity_hints") or {}).items()
@@ -1699,7 +1700,10 @@ def access_key_name_slug(name: str) -> str:
 
 
 def hmac_compare(stored_hash: str, presented_hash: str) -> bool:
-    """Constant-time comparison of two SHA-256 hex digests."""
+    """Constant-time comparison of two SHA-256 hex digests; a damaged stored one matches nothing."""
+    # compare_digest raises on anything but ASCII text, and one damaged record must not fail every lookup.
+    if not isinstance(stored_hash, str) or not stored_hash.isascii() or not presented_hash.isascii():
+        return False
     return hmac.compare_digest(stored_hash, presented_hash)
 
 

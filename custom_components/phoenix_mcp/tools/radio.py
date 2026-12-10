@@ -1448,7 +1448,7 @@ def _resolve_permit_join(
     and with both backends and no router, backend is required.
     """
     duration_raw = args.get("duration", 60)
-    if isinstance(duration_raw, str) and duration_raw.strip().lstrip("-").isdigit():
+    if isinstance(duration_raw, str) and re.fullmatch(r"-?[0-9]{1,6}", duration_raw.strip()):
         duration_raw = int(duration_raw)
     if isinstance(duration_raw, bool) or not isinstance(duration_raw, int) or not 0 <= duration_raw <= 254:
         return _tool_error("duration must be an integer between 0 and 254."), "invalid_request", "permit_zigbee_join"
@@ -2124,6 +2124,11 @@ async def _tool_enable_zigbee_availability(
     if blocked is not None:
         return blocked
     return await _execute_enable_zigbee_availability(args, access_key, hass, data)
+
+
+def _radio_unknown(exc: Exception, resource: str) -> tuple[dict, str, str]:
+    """A change that was sent and may still apply: never a plain failure, which an agent would retry."""
+    return _tool_uncertain({"status": "unknown", "retry_safe": False, "message": str(exc)}), "invalid_request", resource
 
 
 def _z2m_unanswered(resource: str, change: str) -> tuple[dict, str, str]:
@@ -3294,6 +3299,8 @@ async def _execute_set_zigbee_binding(
                 source_ieee=change.source.ieee,
                 target_ieee=change.target.ieee,
             )
+    except radio_backend.RadioWriteUnknown as exc:
+        return _radio_unknown(exc, change.source.device.id)
     except (RadioError, radio_backend.Z2MRadioConfigurationError) as exc:
         return _tool_error(str(exc)), "invalid_request", change.source.device.id
     except TimeoutError:
@@ -3672,6 +3679,8 @@ async def _execute_zigbee_group_change(
             raise RadioError("Unsupported Zigbee group change.")
     except (RadioError, radio_backend.ZigbeeGroupConfigurationError) as exc:
         target_id = change.group.entity_id if change.group else change.members[0].device.id
+        if isinstance(exc, radio_backend.RadioWriteUnknown):
+            return _radio_unknown(exc, target_id)
         return _tool_error(str(exc)), "invalid_request", target_id
 
     before_state, after_state = _group_change_states(change)

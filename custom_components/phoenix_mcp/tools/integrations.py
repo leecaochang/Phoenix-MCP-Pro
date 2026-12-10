@@ -348,11 +348,14 @@ def _config_entry_action_decision(
     if context is None:
         return _tool_error("Integration not found."), "not_found", entry.entry_id
     entity_ids = sorted(context.entity_ids)
-    # With no entity to carry a rule, the entry's own guardrail and those of its devices decide.
-    if actions and not entity_ids and (
-            unresolved_context_refused(data, integration=entry.domain)
-            or any(unresolved_context_refused(data, device_id=device_id) for device_id in context.device_ids)):
-        reason = "This integration has no registry entity, and its guardrail allows no change without one."
+    # With no entity to carry a rule, the entry's own guardrail decides, and that of each device with none.
+    registry = er.async_get(hass)
+    bare = [device_id for device_id in context.device_ids
+            if not er.async_entries_for_device(registry, device_id, include_disabled_entities=True)]
+    if actions and ((not entity_ids and unresolved_context_refused(data, integration=entry.domain))
+                    or any(unresolved_context_refused(data, device_id=device_id) for device_id in bare)):
+        reason = ("A device of this integration has no entity, and its guardrail allows no change without one."
+                  if entity_ids else "This integration has no registry entity, and its guardrail allows no change without one.")
         blocked = [(entry.entry_id, "rule:unresolved_config_entry", reason)]
         entities: list[dict[str, Any]] = []
         decision_name = "deny"
@@ -706,7 +709,12 @@ async def _tool_list_integrations(
     # integration and discovery source, as no entity or device its scope covers names them.
     detail = full_pass_through(access_key, hass) and effective_cap(access_key, "cap_integration_write") != CAP_DENY
     if not envelope.get("offset") and (detail or effective_cap(access_key, "cap_config_read") != CAP_DENY):
-        discovered, omitted = discovered_flows(hass, detail=detail)
+        discovered: list[dict[str, Any]]
+        try:
+            discovered, omitted = discovered_flows(hass, detail=detail)
+        except Exception as exc:
+            log_fail_open(_LOGGER, "list_integrations leaves out the discovered devices", exc)
+            discovered, omitted = [], 0
         discovered = [
             row for row in discovered
             if (not domain_filter or row["domain"] == domain_filter)

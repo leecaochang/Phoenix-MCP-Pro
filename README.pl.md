@@ -16,15 +16,17 @@ Phoenix MCP Pro to [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) bez
 
 ## Instalacja
 
-Pro zastępuje wydanie z Katalogu społeczności; obu nie można zainstalować jednocześnie. Twoje klucze dostępu, ustawienia i historia zostają zachowane, ponieważ Home Assistant przechowuje je oddzielnie od plików integracji.
+Pro zastępuje wydanie z Katalogu społeczności; obu nie można zainstalować jednocześnie. Katalog społeczności odinstaluje Phoenix MCP dopiero po usunięciu jego integracji. Usunięcie integracji unieważnia klucze dostępu i usuwa konta dostawców AI. Bariery ochronne, ustawienia, dzienniki i historia zmian zostają zachowane, a Pro z nich korzysta.
 
-1. W Katalogu społeczności otwórz Phoenix MCP i odinstaluj go. Nie usuwaj integracji Phoenix MCP w Ustawienia > Urządzenia i usługi.
-2. W Katalogu społeczności otwórz **Dodaj z linku**, wpisz `https://github.com/leecaochang/Phoenix-MCP-Pro` w polu **Link do GitHub** i wybierz **Utwórz**. Jeśli Katalog społeczności zapyta o typ, wybierz **Integracja**. Dodanie wymaga połączenia z GitHubem, o które Home Assistant prosi po wybraniu **Utwórz**.
-3. Zainstaluj Phoenix MCP Pro, a następnie uruchom ponownie Home Assistant.
+1. W Ustawienia > Urządzenia i usługi usuń integrację Phoenix MCP.
+2. W Katalogu społeczności otwórz Phoenix MCP i odinstaluj go.
+3. W Katalogu społeczności otwórz **Dodaj z linku**, wpisz `https://github.com/leecaochang/Phoenix-MCP-Pro` w polu **Link do GitHub** i wybierz **Utwórz**. Jeśli Katalog społeczności zapyta o typ, wybierz **Integracja**. Dodanie wymaga połączenia z GitHubem, o które Home Assistant prosi po wybraniu **Utwórz**.
+4. Zainstaluj Phoenix MCP Pro, a następnie uruchom ponownie Home Assistant.
+5. W Ustawienia > Urządzenia i usługi dodaj Phoenix MCP. Następnie ponownie dodaj konta dostawców AI i utwórz nowy klucz dostępu dla każdej aplikacji.
 
-Ustawienia > Ogólne > Informacje w panelu Phoenix pokazuje, które wydanie działa. Jeśli zainstalujesz Pro bez wcześniejszego odinstalowania Phoenix MCP, Pro zgłosi naprawę w Home Assistant: Katalog społeczności nadal wyświetla wydanie z Katalogu społeczności, więc jego następna aktualizacja zastąpiłaby Pro.
+Ustawienia > Ogólne > Informacje w panelu Phoenix pokazuje, które wydanie działa.
 
-Aby wrócić, odinstaluj Phoenix MCP Pro w Katalogu społeczności i ponownie zainstaluj Phoenix MCP. Wszystkie możliwości Pro zostaną usunięte. Po powrocie do Pro klucze, które nadal używają persony obejmującej te możliwości, odzyskują je z ustawieniem Potwierdź, a pozostałe mają ustawienie Odmów.
+Aby wrócić, usuń integrację, odinstaluj Phoenix MCP Pro w Katalogu społeczności i zainstaluj Phoenix MCP. Następnie uruchom ponownie Home Assistant, dodaj integrację i ponownie skonfiguruj konta i klucze.
 
 ## Wersje
 

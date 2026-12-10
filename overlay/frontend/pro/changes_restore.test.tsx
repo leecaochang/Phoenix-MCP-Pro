@@ -19,13 +19,13 @@ vi.mock("../api", () => ({
   },
 }));
 
-const TYPES = [
+const TYPES: { type: VersionSummary["resource_type"]; id: string }[] = [
   { type: "file", id: "www/card.js" },
   { type: "yaml_config", id: "packages/lights.yaml" },
   { type: "esphome_yaml", id: "rf-blaster-2.yaml" },
 ];
 
-function version(type: string, id: string): VersionSummary {
+function version(type: VersionSummary["resource_type"], id: string): VersionSummary {
   return {
     id: "v1", resource_type: type, resource_id: id, alias: id, action: "edit",
     access_key_id: "t1", access_key_name: "my_access_key", approved_by_user_id: null,
@@ -33,7 +33,7 @@ function version(type: string, id: string): VersionSummary {
   };
 }
 
-async function open(type: string, id: string, before: string | null) {
+async function open(type: VersionSummary["resource_type"], id: string, before: string | null) {
   const summary = version(type, id);
   vi.mocked(api.listVersions).mockResolvedValue({ resource_type: null, resource_id: null, versions: [summary], total: 1 });
   vi.mocked(api.getVersion).mockResolvedValue({ ...summary, request_id: "r1", before: { content: before }, after: { content: "after: true\n" } } as never);

@@ -10,6 +10,7 @@ authoring tools (authoring_checks). Every write is a configuration recovery tran
 
 from __future__ import annotations
 
+import dataclasses
 import hmac
 import json
 import os
@@ -40,9 +41,9 @@ from ..tool_contracts import handler_arguments
 from ..tool_input import nested_argument_error, str_list_arg
 from ..tools.authoring import _scene_gate_capability, _unowned_scene_members, _unwritable_scene_members
 from ..tools.config_files import _file_change_hash, _resolve_yaml_read_path
-from ..yaml_includes import CONFIGURATION_YAML, YAML_READ_ERRORS, YamlParseError
+from ..yaml_includes import CONFIGURATION_YAML, YAML_READ_ERRORS, YamlParseError, with_line_ending
 from . import yaml_patch
-from .files import _read, apply_file, file_snapshot
+from .files import _read, apply_file, file_snapshot, keeping_permissions
 from .tool_defs import CAP_YAML_WRITE, PATCH_YAML_CONFIG, SET_YAML_CONFIG
 from .yaml_mounts import (
     AUTHORED_KEYS, REVIEWED_KEYS, TEMPLATE_ACTION_CAP, WriteReach, declared_entry_removals, mount_refusal, patch_declared_removals,
@@ -68,7 +69,8 @@ Refusal = tuple[dict, str, str]
 
 def _write_text(target: str, content: str) -> None:
     """Replace one YAML configuration file atomically; its folder must already exist."""
-    write_utf8_file_atomic(target, content)
+    with keeping_permissions(target) as private:
+        write_utf8_file_atomic(target, content, private=private)
 
 
 def yaml_snapshot(rel: str, content: str | None) -> dict:
@@ -468,6 +470,9 @@ def _prepare_patch(current: str | None, flat: dict) -> yaml_patch.PatchResult | 
         result = yaml_patch.apply_patch(current or "", flat.get("key"), op, flat.get("content"), value, flat.get("path"))
     except yaml_patch.PatchError as err:
         return str(err)
+    if current and current.count("\n") == current.count("\r\n") > 0:
+        # The engine writes LF; a file that ends every line in CRLF keeps doing so.
+        result = dataclasses.replace(result, text=with_line_ending(result.text.replace("\r\n", "\n"), "\r\n"))
     if len(result.text.encode("utf-8")) > MAX_FILE_BYTES:
         return f"The patched file would exceed the maximum file size of {MAX_FILE_BYTES} bytes."
     if message := protected_refusal(current, result.text):

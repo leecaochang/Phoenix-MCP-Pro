@@ -990,3 +990,28 @@ async def test_a_rename_answers_for_the_device_already_going_by_the_new_name(
     result = await _run("rename_esphome_device", {"file": FILE, "new_name": "kitchen-plug"}, key, hass, data, builder)
     assert result[1] == outcome, _text(result[0])
     assert ("devices/rename" in builder.commands) is (outcome == "allowed")
+
+
+async def test_an_expression_may_not_compute_with_a_secret(hass, esphome_dir):
+    """ESPHome prints a computed value where it masks the secret itself; the name alone stays a reference."""
+    _write(esphome_dir / "secrets.yaml", "wifi_password: RealWifiPass99\n")
+    for expression, refused in (("${pw | upper}", True), ("${ pw + 'x' }", True), ("${pw}", False)):
+        _write(esphome_dir / FILE, DEVICE_YAML)
+        data, key = _data(), _key()
+        hass.data[DOMAIN] = data
+        shown = await _read_tool(hass, key)
+        content = f"substitutions:\n  pw: !secret wifi_password\n{shown['content']}\ntext_sensor:\n  - {{platform: template, name: \"{expression}\"}}\n"
+        builder = Builder(esphome_dir)
+        result = await _run("set_esphome_yaml", {"file": FILE, "content": content, "expected_hash": shown["content_hash"]},
+                            key, hass, data, builder)
+        assert ("expression" in _text(result[0])) is refused, (expression, _text(result[0])[:300])
+
+
+@pytest.mark.parametrize("answer", [BuilderUnavailable("gone"), {"configuration": FILE, "job": {"identifier": "j"}}],
+                         ids=["no answer", "unreadable job"])
+async def test_a_rename_whose_outcome_is_unknown_leaves_a_log_line(hass, esphome_dir, caplog, answer):
+    builder = Builder(esphome_dir, **{"devices/rename": answer})
+    result, _ = await _rename(hass, esphome_dir, {"file": FILE, "new_name": "new-name"}, builder=builder)
+    assert json.loads(_text(result[0]))["status"] == "unknown"
+    assert [record for record in caplog.records if record.name.endswith("pro.esphome_rename")
+            and record.levelname == "WARNING"]

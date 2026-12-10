@@ -18,7 +18,13 @@ function mountHomeAssistant(suspendWhenHidden?: boolean): void {
 }
 
 beforeEach(() => mountHomeAssistant(true));
-afterEach(() => { app.remove(); localStorage.clear(); vi.useRealTimers(); });
+afterEach(() => {
+  // Each test is a page of its own, so a hold it left running ends with it, as on pagehide.
+  window.dispatchEvent(new Event("pagehide"));
+  app.remove();
+  localStorage.clear();
+  vi.useRealTimers();
+});
 
 describe("keeping the page awake for a running turn", () => {
   it("sets the option aside and restores it", () => {
@@ -26,6 +32,18 @@ describe("keeping the page awake for a running turn", () => {
     expect(app.hass.suspendWhenHidden).toBe(false);
     release();
     expect(app.hass.suspendWhenHidden).toBe(true);
+  });
+
+  it("keeps the hold until the last of two overlapping turns ends", () => {
+    const first = keepPageAwakeWhileHidden();
+    const second = keepPageAwakeWhileHidden();
+    first();
+    first();
+    expect(app.hass.suspendWhenHidden).toBe(false);
+    expect(localStorage.getItem("phoenix_mcp_suspend_hold")).not.toBeNull();
+    second();
+    expect(app.hass.suspendWhenHidden).toBe(true);
+    expect(localStorage.getItem("phoenix_mcp_suspend_hold")).toBeNull();
   });
 
   it("restores it when the page goes away before the turn ends", () => {

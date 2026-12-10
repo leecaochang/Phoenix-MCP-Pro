@@ -16,15 +16,17 @@ Phoenix MCP Pro est [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) sa
 
 ## Installation
 
-Pro remplace l’édition Marketplace ; les deux ne peuvent pas être installées côte à côte. Vos clés d’accès, paramètres et historique sont conservés, car Home Assistant les stocke séparément des fichiers de l’intégration.
+Pro remplace l’édition Marketplace ; les deux ne peuvent pas être installées côte à côte. Le Marketplace ne désinstalle Phoenix MCP qu’une fois son intégration supprimée. La suppression de l’intégration révoque vos clés d’accès et retire vos comptes de fournisseurs d’IA. Les garde-fous, les paramètres, les journaux et l’historique des modifications sont conservés, et Pro les reprend.
 
-1. Dans le Marketplace, ouvrez Phoenix MCP et désinstallez-le. Ne supprimez pas l’intégration Phoenix MCP dans Paramètres > Appareils et services.
-2. Dans le Marketplace, ouvrez **Ajouter grâce à un lien**, saisissez `https://github.com/leecaochang/Phoenix-MCP-Pro` dans **Lien GitHub**, puis sélectionnez **Ajouter**. Si le Marketplace demande le type, choisissez **Intégration**. L’ajout nécessite une connexion GitHub, que Home Assistant vous demande lorsque vous sélectionnez **Ajouter**.
-3. Installez Phoenix MCP Pro, puis redémarrez Home Assistant.
+1. Dans Paramètres > Appareils et services, supprimez l’intégration Phoenix MCP.
+2. Dans le Marketplace, ouvrez Phoenix MCP et désinstallez-le.
+3. Dans le Marketplace, ouvrez **Ajouter grâce à un lien**, saisissez `https://github.com/leecaochang/Phoenix-MCP-Pro` dans **Lien GitHub**, puis sélectionnez **Ajouter**. Si le Marketplace demande le type, choisissez **Intégration**. L’ajout nécessite une connexion GitHub, que Home Assistant vous demande lorsque vous sélectionnez **Ajouter**.
+4. Installez Phoenix MCP Pro, puis redémarrez Home Assistant.
+5. Dans Paramètres > Appareils et services, ajoutez Phoenix MCP. Ajoutez ensuite à nouveau vos comptes de fournisseurs d’IA et créez une nouvelle clé d’accès pour chaque application.
 
-Paramètres > Général > À propos, dans le panneau Phoenix, indique quelle édition est en cours d’exécution. Si vous installez Pro sans désinstaller d’abord Phoenix MCP, Pro signale une réparation dans Home Assistant : le Marketplace affiche toujours l’édition Marketplace, et sa prochaine mise à jour remplacerait donc Pro.
+Paramètres > Général > À propos, dans le panneau Phoenix, indique quelle édition est en cours d’exécution.
 
-Pour revenir en arrière, désinstallez Phoenix MCP Pro dans le Marketplace et réinstallez Phoenix MCP. Toutes les capacités de Pro sont supprimées. Si vous revenez à Pro, les clés qui utilisent encore une personnalité qui les inclut les retrouvent sur Confirmer, et les autres repartent de Refuser.
+Pour revenir en arrière, supprimez l’intégration, désinstallez Phoenix MCP Pro dans le Marketplace et installez Phoenix MCP. Redémarrez ensuite Home Assistant, ajoutez l’intégration et configurez à nouveau vos comptes et vos clés.
 
 ## Versions
 

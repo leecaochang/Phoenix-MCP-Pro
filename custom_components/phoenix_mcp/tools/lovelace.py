@@ -42,7 +42,7 @@ from ..data import PhoenixData
 from ..tool_contracts import handler_arguments, normalize_tool_args
 from ..tool_input import nested_argument_error
 from ..helpers import log_fail_open
-from ..helpers import content_hash
+from ..helpers import content_hash, log_internal_failure
 from ..tool_input import dict_arg, str_arg
 from ..catalog_text import (
     diff_summary_fields as _summary, version_summary_fields as _version_summary,
@@ -177,7 +177,8 @@ async def _recoverable_dashboard_registry_write(
                     }), "invalid_request", f"dashboard:{dashboard_id}"
                 try:
                     after = await _dashboard_registry_snapshot(hass, dashboard_id)
-                except Exception:  # dispatch may have landed
+                except Exception as exc:  # dispatch may have landed
+                    log_internal_failure(_LOGGER, "dashboard_registry_read_back", exc)
                     await recovery.mark(rid, "unknown")
                     return _tool_uncertain({
                         "status": "unknown", "recovery_id": rid,
@@ -561,7 +562,7 @@ _TEMPLATE_MARKERS = (("{{", "{{ }}"), ("{%", "{% %}"), ("[[[", "[[[ ]]]"))
 # Matched after _URL_SPELLING, as a browser reads a URL.
 _ACTIVE_URL_RE = re.compile(
     # A scheme starts where no scheme character precedes it, which keeps the search linear.
-    r"(?i)(?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:)?//[^\s/'\"<>()\[\]{}|\\^`]+|\b(?:javascript|vbscript):"
+    r"(?i)(?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:)?//(?:\[[0-9a-f:.%]+\]|[^\s/'\"<>()\[\]{}|\\^`]+)|\b(?:javascript|vbscript):"
     r"|\b(?:https?|wss?|ftp):(?!//)[^\s'\"<>]+"
     r"|\bdata:(?: *(?:application|audio|font|image|message|model|multipart|text|video)/[a-z0-9!#$&^_.+-]+ *)?[;,]")
 # A browser drops tab, newline and the other C0 controls inside a URL and reads a backslash as a

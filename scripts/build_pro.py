@@ -167,6 +167,10 @@ def build_frontend(tree: Path, core: Path) -> None:
 
 def run_tests(tree: Path, core: Path) -> None:
     python = core / "venv" / "bin" / "python"
+    # The checks Pro's CI runs before its tests, so a build that would fail there stops here.
+    run([str(python), "-m", "pyflakes", str(PACKAGE), "tests"], tree)
+    run([str(python), "-m", "mypy", str(PACKAGE)], tree)
+    run(["npx", "tsc", "--noEmit", "-p", "tsconfig.json"], tree)
     run([str(python), "-m", "pytest", "tests", "-q", "-p", "no:cacheprovider", "-n", "auto"], tree)
     run(["npx", "vitest", "run"], tree, stdout=subprocess.DEVNULL)
 

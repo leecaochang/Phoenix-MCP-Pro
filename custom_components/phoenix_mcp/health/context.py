@@ -20,12 +20,29 @@ from homeassistant.helpers import entity_registry as er
 from .. import yaml_includes
 from ..access_key_store import HealthGrantKey
 from ..const import RULE_HIDE
-from ..policy_engine import Permission, device_config_entry_ids, resolve, resolve_config_entry_registry_access
+from ..policy_engine import (
+    Permission, device_config_entry_ids, resolve, resolve_config_entry_registry_access, resolve_device_registry_access,
+    resolve_registry_access,
+)
 from ..request_authority import RequestAuthority, request_authority
 from ..rules import rules_of
 from .store import HealthSettings
 
 _READABLE = (Permission.READ, Permission.WRITE)
+# Sections with a read that failed or was refused, kept in ScanContext.shared.
+_UNREAD = "unread_sections"
+
+
+def hidden_now(finding: dict[str, Any], access_key: HealthGrantKey, hass: HomeAssistant) -> bool:
+    """Whether a guardrail hides a finding's object now; an object that is gone is not hidden."""
+    object_id = str(finding.get("object_id") or "")
+    if finding.get("object_kind") == "entity":
+        return resolve_registry_access(object_id, access_key, hass) is Permission.NO_ACCESS
+    if finding.get("object_kind") == "device":
+        return resolve_device_registry_access(object_id, access_key, hass) is Permission.NO_ACCESS
+    if finding.get("object_kind") == "entry":
+        return resolve_config_entry_registry_access(object_id, access_key, hass) is Permission.NO_ACCESS
+    return False
 
 
 @dataclass
@@ -146,6 +163,16 @@ class ScanContext:
     def cover(self, section: str) -> Coverage:
         return self.coverage.setdefault(section, Coverage())
 
+    def could_not_check(self, section: str, count: int = 1) -> None:
+        """Record a read that failed: its subjects count as not checked, and a re-check of the section cannot
+        tell whether what it no longer finds is fixed."""
+        self.cover(section).not_checked += count
+        self.shared.setdefault(_UNREAD, set()).add(section)
+
+    def read_everything(self, section: str) -> bool:
+        """Whether the section ran to its end with no failed read. Subjects past a budget do not count."""
+        return self.cover(section).status == "scanned" and section not in self.shared.get(_UNREAD, ())
+
     def area_name(self, entity_id: str) -> str | None:
         entry = self.entry(entity_id)
         if entry is None:
@@ -177,3 +204,13 @@ async def writable_by_grant(ctx: ScanContext, domain: str, entry_id: str) -> boo
         return yaml_includes.write_target_refusal(ctx.hass.config.config_dir, domain, entry_id, create=False) is None
 
     return await ctx.hass.async_add_executor_job(contextvars.copy_context().run, check)
+
+
+def last_key_use(data: Any, key: Any) -> Any:
+    """When this key last did anything: an app's request, or a call of Phoenix's own agent in the audit log.
+
+    Last access in Access Keys counts apps only, so a key used in Agent Chat alone would read as unused.
+    """
+    used = [key.last_used_at] if key.last_used_at is not None else []
+    used += [entry.timestamp for entry in data.audit.query(access_key_id=key.id, limit=1) or ()]
+    return max(used, default=None)

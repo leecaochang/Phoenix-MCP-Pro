@@ -16,15 +16,17 @@ Phoenix MCP Pro er [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) ute
 
 ## Installasjon
 
-Pro erstatter utgaven fra Markedsplassen; de to kan ikke installeres side om side. Tilgangsnøklene, innstillingene og historikken din beholdes, fordi Home Assistant lagrer dem atskilt fra filene til integrasjonen.
+Pro erstatter utgaven fra Markedsplassen; de to kan ikke installeres side om side. Markedsplassen avinstallerer Phoenix MCP først når du har slettet integrasjonen. Når du sletter integrasjonen, trekkes tilgangsnøklene tilbake, og kontoene hos AI-leverandører fjernes. Rekkverk, innstillinger, logger og endringshistorikk beholdes, og Pro overtar dem.
 
-1. Åpne Phoenix MCP i Markedsplassen og avinstaller det. Ikke slett integrasjonen Phoenix MCP under Innstillinger > Enheter og tjenester.
-2. Åpne **Legg til fra lenke** i Markedsplassen, skriv inn `https://github.com/leecaochang/Phoenix-MCP-Pro` som **GitHub-lenke**, og velg **Legg til**. Hvis Markedsplassen spør om typen, velger du **Integrasjon**. Å legge til krever en GitHub-tilkobling, som Home Assistant ber om når du velger **Legg til**.
-3. Installer Phoenix MCP Pro, og start deretter Home Assistant på nytt.
+1. Slett integrasjonen Phoenix MCP under Innstillinger > Enheter og tjenester.
+2. Åpne Phoenix MCP i Markedsplassen og avinstaller det.
+3. Åpne **Legg til fra lenke** i Markedsplassen, skriv inn `https://github.com/leecaochang/Phoenix-MCP-Pro` som **GitHub-lenke**, og velg **Legg til**. Hvis Markedsplassen spør om typen, velger du **Integrasjon**. Å legge til krever en GitHub-tilkobling, som Home Assistant ber om når du velger **Legg til**.
+4. Installer Phoenix MCP Pro, og start deretter Home Assistant på nytt.
+5. Legg til Phoenix MCP under Innstillinger > Enheter og tjenester. Legg deretter til kontoene hos AI-leverandører igjen, og opprett en ny tilgangsnøkkel for hver app.
 
-Innstillinger > Generelt > Om i Phoenix-panelet viser hvilken utgave som kjører. Hvis du installerer Pro uten å avinstallere Phoenix MCP først, oppretter Pro en reparasjon i Home Assistant: Markedsplassen viser fortsatt utgaven fra Markedsplassen, så den neste oppdateringen av den ville erstattet Pro.
+Innstillinger > Generelt > Om i Phoenix-panelet viser hvilken utgave som kjører.
 
-For å gå tilbake avinstallerer du Phoenix MCP Pro i Markedsplassen og installerer Phoenix MCP igjen. Alle Pros kapabiliteter fjernes. Hvis du går tilbake til Pro, får nøkler som fortsatt bruker en persona som omfatter dem, dem tilbake på Bekreft, og resten starter på Nekt.
+For å gå tilbake sletter du integrasjonen, avinstallerer Phoenix MCP Pro i Markedsplassen og installerer Phoenix MCP. Start deretter Home Assistant på nytt, legg til integrasjonen, og sett opp kontoene og nøklene igjen.
 
 ## Versjoner
 

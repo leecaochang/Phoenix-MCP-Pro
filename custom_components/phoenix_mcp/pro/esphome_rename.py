@@ -11,6 +11,7 @@ wait_for_esphome_job, which picks up the flash job behind the compile.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from typing import Any
@@ -38,6 +39,8 @@ from ..tools.esphome import _ESPHOME_BUILDER_ABSENT, _ESPHOME_FOLLOW_NOTE, _ESPH
 from ..yaml_includes import YamlParseError
 from .esphome_draft import ESPHOME_NAME_OUT_OF_SCOPE, esphome_new_file_in_scope
 from .tool_defs import CAP_ESPHOME_WRITE, RENAME_ESPHOME_DEVICE
+
+_LOGGER = logging.getLogger(__name__)
 
 _TOOL = RENAME_ESPHOME_DEVICE
 # ESPHome keeps friendly_name to this many bytes (FRIENDLY_NAME_MAX_LEN).
@@ -285,7 +288,9 @@ async def _execute_rename_esphome_device(
             hass, url, "devices/rename", payload, timeout_seconds=ESPHOME_BUILDER_REQUEST_TIMEOUT_SECONDS)
     except BuilderCommandError as err:
         return await _esphome_rename_refusal(hass, access_key, rel, err)
-    except BuilderUnavailable:
+    except BuilderUnavailable as err:
+        _LOGGER.warning("The ESPHome Device Builder stopped answering after the rename of %s was sent (%s)",
+                        rel, type(err).__name__)
         # The command may have been received, and a queued chain flashes the device: never retry blind.
         return _tool_uncertain({
             "status": "unknown", "retry_safe": False,
@@ -324,6 +329,7 @@ def _esphome_rename_result(hass: HomeAssistant, res: Any, rel: str, new_name: st
         body["new_friendly_name"] = args["new_friendly_name"]
     if raw_job is not None and job_id is None:
         # A job present but unreadable is neither shape: whether the device is being flashed is unknown.
+        _LOGGER.warning("The ESPHome Device Builder answered the rename of %s with a job that cannot be read", rel)
         note = version_mismatch_note("devices/rename", res.server_version, res.esphome_version)
         return _tool_uncertain({
             "status": "unknown", "retry_safe": False,

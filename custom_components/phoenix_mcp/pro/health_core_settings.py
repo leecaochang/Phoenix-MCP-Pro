@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 import json
+import logging
 import re
 from typing import Any
 
@@ -24,12 +25,16 @@ from ..access_key_store import AccessKeyRecord
 from ..catalog_text import diff_summary_fields as _summary
 from ..data import PhoenixData
 from ..edition_types import HealthRepairFailed
-from ..tool_common import _tool_error
+from ..helpers import log_internal_failure
+from ..request_authority import check_request_authority
+from ..tool_common import _tool_error, _tool_uncertain
 from ..tools.config_files import _file_change_hash
 from .core_config import _core_api, _unit_system_name
 from .health_repair_yaml import Edit, RepairRefused, check_repair_edit, locate_domain, parse_repair_yaml, patch_repair_text
 
 # Home Assistant's repair, by translation key, and the repair that fixes it.
+_LOGGER = logging.getLogger(__name__)
+
 ISSUE_ACTIONS = {
     "country_not_configured": "core_country",
     "historic_currency": "core_currency",
@@ -99,11 +104,20 @@ class CoreChange:
         if api is None:
             raise HealthRepairFailed((_tool_error("This Home Assistant has no core configuration update."),
                                       "invalid_request", self.action))
+        check_request_authority()
         try:
             await api[0](hass, {self.field: self.value})
-        except Exception:  # Core's refusal or a failed save; its text can quote values
-            raise HealthRepairFailed((_tool_error("Home Assistant refused the change; nothing was changed."),
-                                      "invalid_request", self.action)) from None
+        except Exception as exc:  # Core's refusal or a failed save; its text can quote values
+            if _current(hass, self.field) == self.before:
+                raise HealthRepairFailed((_tool_error("Home Assistant refused the change; nothing was changed."),
+                                          "invalid_request", self.action)) from None
+            # Home Assistant applies a setting before it saves it.
+            log_internal_failure(_LOGGER, self.action, exc)
+            raise HealthRepairFailed((_tool_uncertain({
+                "status": "unknown", "retry_safe": False,
+                "message": "Home Assistant uses the new value but could not save it, so a restart brings the old one "
+                           "back. Check the free space where Home Assistant keeps its configuration."}),
+                "invalid_request", self.action)) from None
         if _current(hass, self.field) != self.value:
             raise HealthRepairFailed((_tool_error("Home Assistant reports a different value after the change."),
                                       "invalid_request", self.action))
@@ -111,6 +125,7 @@ class CoreChange:
 
 
 async def _reload_core_config(hass: HomeAssistant) -> dict[str, Any]:
+    check_request_authority()
     await hass.services.async_call("homeassistant", "reload_core_config", blocking=True)
     return {"core_config_reloaded": True}
 
@@ -133,6 +148,11 @@ def _yaml_edit(hass: HomeAssistant, action: str, field: str, value: str) -> Edit
                 version_op="set", version_subject=f"homeassistant.{field}", after_write=_reload_core_config)
 
 
+def can_change_core(hass: HomeAssistant) -> bool:
+    """Whether a core setting can be changed here: in YAML, or through an update Core has from 2026.12."""
+    return hass.config.config_source == "yaml" or _core_api() is not None
+
+
 async def plan_core_setting(hass: HomeAssistant, action: str, target: str) -> Edit | CoreChange:
     """The change a core settings repair makes now, or RepairRefused when it no longer applies."""
     field = ACTION_FIELDS[action]
@@ -146,6 +166,8 @@ async def plan_core_setting(hass: HomeAssistant, action: str, target: str) -> Ed
         return await hass.async_add_executor_job(_yaml_edit, hass, action, field, target)
     if field == "unit_system":
         raise RepairRefused("Home Assistant already stores US customary units; nothing to change.")
+    if _core_api() is None:
+        raise RepairRefused("This Home Assistant has no way to change this setting; change it in Settings by hand.")
     before = _current(hass, field)
     if before == target:
         raise RepairRefused("Home Assistant already uses this value.")

@@ -42,7 +42,7 @@ from ..yaml_includes import (
     CONFIGURATION_YAML, SECRETS_YAML, YAML_READ_ERRORS, PhoenixLenientLoader, TaggedValue, YamlParseError,
     line_ending, load_tagged_lenient,
 )
-from .files import _read_current, _Unreadable
+from .files import _read_current, _Unreadable, keeping_permissions
 from .health_repair_yaml import RepairFailed, RepairRefused, parse_repair_yaml, protected_changes, read_repair_file
 from .yaml_files import RESOURCE_TYPE, _as_written, _write_text
 from .yaml_mounts import mount_refusal
@@ -58,7 +58,8 @@ _SAFE_NAME = re.compile(r"[^a-z0-9_]+")
 
 def _write_secrets(path: str, text: str) -> None:
     """Replace the main secrets.yaml atomically."""
-    write_utf8_file_atomic(path, text)
+    with keeping_permissions(path) as private:
+        write_utf8_file_atomic(path, text, private=private)
 
 
 def _remove_secrets(path: str) -> None:
@@ -297,8 +298,8 @@ class SecretMove:
                     await hass.async_add_executor_job(_write_secrets, self.secrets_path, self.secrets_before)
             if await hass.async_add_executor_job(_read_current, self.secrets_path) == self.secrets_before:
                 return
-        except (*FILE_WRITE_ERRORS, _Unreadable):
-            pass
+        except (*FILE_WRITE_ERRORS, _Unreadable) as exc:
+            _LOGGER.warning("Putting secrets.yaml back after a failed Health repair failed (%s)", type(exc).__name__)
         raise RepairFailed((_tool_uncertain({
             "status": "unknown", "retry_safe": False,
             "message": "secrets.yaml could not be put back; inspect it before any retry."}),

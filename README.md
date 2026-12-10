@@ -16,15 +16,17 @@ Phoenix MCP Pro is [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) wit
 
 ## Install
 
-Pro replaces the Marketplace edition; the two can't be installed side by side. Your access keys, settings, and history are kept, because Home Assistant stores them separately from the integration's files.
+Pro replaces the Marketplace edition; the two can't be installed side by side. The Marketplace uninstalls Phoenix MCP only after you delete its integration. Deleting the integration revokes your access keys and removes your AI provider accounts. Guardrails, settings, logs, and change history stay, and Pro picks them up.
 
-1. In the Marketplace, open Phoenix MCP and uninstall it. Don't delete the Phoenix MCP integration under Settings > Devices & services.
-2. In the Marketplace, open **Add from link**, enter `https://github.com/leecaochang/Phoenix-MCP-Pro` as the **GitHub link**, and select **Add**. If the Marketplace asks for the type, choose **Integration**. Adding needs a GitHub connection, which Home Assistant asks for when you select **Add**.
-3. Install Phoenix MCP Pro, then restart Home Assistant.
+1. In Settings > Devices & services, delete the Phoenix MCP integration.
+2. In the Marketplace, open Phoenix MCP and uninstall it.
+3. In the Marketplace, open **Add from link**, enter `https://github.com/leecaochang/Phoenix-MCP-Pro` as the **GitHub link**, and select **Add**. If the Marketplace asks for the type, choose **Integration**. Adding needs a GitHub connection, which Home Assistant asks for when you select **Add**.
+4. Install Phoenix MCP Pro, then restart Home Assistant.
+5. In Settings > Devices & services, add Phoenix MCP. Then add your AI provider accounts again and create a new access key for each app.
 
-Settings > General > About in the Phoenix panel shows which edition is running. If you install Pro without uninstalling Phoenix MCP first, Pro raises a repair in Home Assistant: the Marketplace still lists the Marketplace edition, so its next update would replace Pro.
+Settings > General > About in the Phoenix panel shows which edition is running.
 
-To go back, uninstall Phoenix MCP Pro in the Marketplace and install Phoenix MCP again. All of Pro's capabilities will be removed. If you return to Pro, keys still on a persona that includes them get them back at Confirm, and the rest start at Deny.
+To go back, delete the integration, uninstall Phoenix MCP Pro in the Marketplace, and install Phoenix MCP. Then restart Home Assistant, add the integration, and set up your accounts and keys again.
 
 ## Versions
 

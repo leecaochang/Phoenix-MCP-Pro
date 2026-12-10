@@ -16,15 +16,17 @@ Phoenix MCP Pro 是不受 Home Assistant 市场限制的 [Phoenix MCP](https://g
 
 ## 安装
 
-Pro 会取代市场发行版，两者不能同时安装。您的访问密钥、设置和历史记录都会保留，因为 Home Assistant 将它们与集成的文件分开存储。
+Pro 会取代市场发行版，两者不能同时安装。只有在您删除 Phoenix MCP 集成之后，市场才会卸载它。删除集成会吊销您的访问密钥，并移除您的 AI 提供商账户。护栏、设置、日志和更改历史会保留，Pro 会继续使用它们。
 
-1. 在市场中打开 Phoenix MCP 并将其卸载。不要删除 设置 > 设备与服务 中的 Phoenix MCP 集成。
-2. 在市场中打开**从链接添加**，将 `https://github.com/leecaochang/Phoenix-MCP-Pro` 输入到 **GitHub 链接**中，然后选择**添加**。如果市场询问类型，请选择**集成**。添加需要连接 GitHub；选择**添加**时，Home Assistant 会请您连接。
-3. 安装 Phoenix MCP Pro，然后重新启动 Home Assistant。
+1. 在 设置 > 设备与服务 中删除 Phoenix MCP 集成。
+2. 在市场中打开 Phoenix MCP 并将其卸载。
+3. 在市场中打开**从链接添加**，将 `https://github.com/leecaochang/Phoenix-MCP-Pro` 输入到 **GitHub 链接**中，然后选择**添加**。如果市场询问类型，请选择**集成**。添加需要连接 GitHub；选择**添加**时，Home Assistant 会请您连接。
+4. 安装 Phoenix MCP Pro，然后重新启动 Home Assistant。
+5. 在 设置 > 设备与服务 中添加 Phoenix MCP。然后重新添加您的 AI 提供商账户，并为每个应用创建新的访问密钥。
 
-Phoenix 面板中的 设置 > 常规 > 关于 会显示当前运行的发行版。如果您没有先卸载 Phoenix MCP 就安装了 Pro，Pro 会在 Home Assistant 中提出一个修复项：市场仍然列出市场发行版，因此它的下一次更新会取代 Pro。
+Phoenix 面板中的 设置 > 常规 > 关于 会显示当前运行的发行版。
 
-如需切换回来，请在市场中卸载 Phoenix MCP Pro，然后重新安装 Phoenix MCP。Pro 的所有能力都会被移除。如果您再次切换到 Pro，仍在使用包含这些能力的角色的密钥会以确认重新获得它们，其余的从拒绝访问开始。
+如需切换回来，请删除集成，在市场中卸载 Phoenix MCP Pro，然后安装 Phoenix MCP。接着重新启动 Home Assistant，添加集成，并重新设置您的账户和密钥。
 
 ## 版本
 

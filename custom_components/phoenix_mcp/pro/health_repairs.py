@@ -43,7 +43,7 @@ from .health_repair_plans import (
     RECORDER_DEFAULT_KEEP_DAYS, plan_group_prune, plan_recorder_exclude, plan_recorder_keep_days, plan_remote_code_remove,
     plan_trusted_networks_remove,
 )
-from .health_core_settings import ACTION_FIELDS, ISSUE_ACTIONS, plan_core_setting, proposed
+from .health_core_settings import ACTION_FIELDS, ISSUE_ACTIONS, can_change_core, plan_core_setting, proposed
 from .health_repair_yaml import RepairRefused
 from .health_secret_move import plan_secret_move
 from .integration_reinstall import Reinstall, ReinstallRefused, guardrail_refusal, plan_reinstall
@@ -220,7 +220,7 @@ def _offer(hass: HomeAssistant, finding: Finding) -> tuple[str, str] | None:
         return None
     if finding.problem == "repair_open" and finding.params.get("domain") == "homeassistant" \
             and (action := ISSUE_ACTIONS.get(str(finding.params.get("translation_key")))) is not None:
-        value = proposed(hass, action)
+        value = proposed(hass, action) if can_change_core(hass) else None
         return (action, value) if value else None
     if finding.section == "database" and finding.problem in ("entity_chatty", "entity_heavy") \
             and finding.manual == "yaml_edit":

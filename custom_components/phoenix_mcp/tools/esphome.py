@@ -69,7 +69,7 @@ from ..catalog_text import diff_summary_fields as _summary
 from ..capability import effective_cap
 from ..redaction import (
     entity_domains, redact_entity_ids_outside, redact_inaccessible_entity_ids_in_text, redact_diagnostics,
-    visible_entity_ids,
+    _scrub_log_text, scrub_error_text, visible_entity_ids,
 )
 from ..request_authority import check_request_authority, mark_dispatch_started, write_boundary
 from ..policy_engine import (
@@ -97,6 +97,8 @@ from ..esphome_yaml import (
     esphome_rel_path_ok,
     links_to_secrets_yaml,
     inline_secret_values,
+    mask_config_dump,
+    short_inline_secrets,
     masked_unified_diff,
     redact_esphome_slice,
     redact_esphome_text,
@@ -1061,14 +1063,29 @@ def _esphome_builder_url(hass: HomeAssistant) -> str | None:
     return getattr(_esphome_dashboard(hass), "url", None)
 
 
+# Where a YAML parser says it stopped; the lines after it quote the file.
+_YAML_POSITION_RE = re.compile(r"\bline (\d+), column (\d+)")
+
+
+def _builder_details(details: str) -> str:
+    """The Device Builder's own words about a refusal, without the lines of the file a parser quotes.
+
+    A file that does not parse gives no list of credentials to scrub, so a quoted line could hold one.
+    """
+    position = _YAML_POSITION_RE.search(details)
+    first = details.split("\n", 1)[0] if position else details
+    text = scrub_error_text(first)
+    return f"{text}, line {position[1]}, column {position[2]}" if position and position[0] not in text else text
+
+
 def _builder_refusal(err: BuilderError, resource: str) -> tuple[dict, str, str]:
     """Map a client failure to a tool error the agent can act on."""
     if isinstance(err, BuilderAuthRequired):
         message = _ESPHOME_BUILDER_AUTH
     elif isinstance(err, BuilderCommandError):
         message = f"The ESPHome Device Builder refused the request: {err.error_code}"
-        if err.details:
-            message += f" ({err.details})"
+        if details := _builder_details(err.details or ""):
+            message += f" ({details})"
     else:
         message = _ESPHOME_BUILDER_UNREACHABLE
     return _tool_error(message), "invalid_request", resource
@@ -1197,9 +1214,11 @@ async def _tool_validate_esphome_yaml(
         "file": rel,
         "valid": res.success,
         "exit_code": res.exit_code,
-        # Validation errors quote the offending lines back, which can include a
-        # credential the file carries inline or an entity this key may not read.
-        "output": _esphome_builder_text(res.output, values, view, hass),
+        # Validation prints the whole configuration, and its errors quote the offending lines back, which can
+        # include a credential the file carries inline or an entity this key may not read.
+        "output": _esphome_builder_text(
+            await hass.async_add_executor_job(_esphome_validation_output, hass, path, res, raw, secret_values, values),
+            values, view, hass),
     }
     if res.output_truncated:
         body["output_truncated"] = True
@@ -1214,6 +1233,26 @@ async def _tool_validate_esphome_yaml(
     else:
         body.update(await _esphome_migration_check(hass, url, rel, raw, secret_values, values, view))
     return _tool_success(json.dumps(body, default=str)), "allowed", f"esphome:{rel}"
+
+
+def _esphome_validation_output(
+    hass: HomeAssistant, path: str, res: Any, raw: str | None, secret_values: set[str], values: set[str],
+) -> str:
+    """Validation output with every credential of the printed configuration, or of a quoted line, masked.
+
+    Runs in the executor.
+    """
+    if res.success:
+        return mask_config_dump(res.output, secret_values)
+    # The known values first, so a pattern never cuts one in half.
+    text = _scrub_log_text(scrub_secret_values(res.output, values))
+    if raw is None:
+        # The file does not parse, so its credentials are unknown: the lines a parser quotes stay out.
+        position = _YAML_POSITION_RE.search(text)
+        return text[:position.end()] + "\n" if position else text
+    for value in sorted(short_inline_secrets(raw, _esphome_packages(hass, path)), key=len, reverse=True):
+        text = re.sub(rf"(?<!\w){re.escape(value)}(?!\w)", "<redacted>", text)
+    return text
 
 
 def _esphome_read_for_migration(hass: HomeAssistant, path: str) -> tuple[str | None, set[str], set[str]]:
@@ -1996,7 +2035,7 @@ async def _tool_list_esphome_devices(
             if not isinstance(device, dict):
                 continue
             name = device.get("name")
-            if not isinstance(name, str) or not _ESPHOME_NAME_RE.fullmatch(name):
+            if not isinstance(name, str) or not _ESPHOME_LISTED_NAME_RE.fullmatch(name):
                 continue
             row = {"kind": kind, "name": name}
             if kind == "configured":
@@ -2032,20 +2071,29 @@ async def _tool_list_esphome_devices(
     return _tool_success(json.dumps(_esphome_paged(rows, args, "devices"))), "allowed", resource
 
 
+_ESPHOME_JOBS_UNREAD = (
+    "The ESPHome Device Builder did not say whether a job is already running for this file. Starting another one "
+    "would cancel it and discard its log, so nothing was sent. Try again in a minute."
+)
+
+
+class _JobListUnread(Exception):
+    """The Device Builder could not be asked which jobs are running."""
+
+
 async def _esphome_active_job(hass: HomeAssistant, url: str, rel: str) -> dict | None:
     """A queued or running job for this configuration, if there is one.
 
-    Best-effort: a read failure returns None rather than refusing, since the
-    command that follows will surface a genuinely broken add-on on its own.
+    Raises _JobListUnread when the Device Builder could not be asked: a busy one is likeliest to be building.
     """
     try:
         res = await async_builder_command(
             hass, url, "firmware/get_jobs", {"configuration": rel},
             timeout_seconds=ESPHOME_BUILDER_REQUEST_TIMEOUT_SECONDS,
         )
-    except BuilderError:
+    except BuilderError as err:
         _LOGGER.debug("ESPHome in-flight job check failed", exc_info=True)
-        return None
+        raise _JobListUnread from err
     for job in _esphome_job_list(res.result):
         if job.get("status") in _ESPHOME_JOB_ACTIVE and job.get("job_id"):
             return job
@@ -2053,14 +2101,18 @@ async def _esphome_active_job(hass: HomeAssistant, url: str, rel: str) -> dict |
 
 
 async def _esphome_inflight_refusal(
-    hass: HomeAssistant, url: str, rel: str, resource: str
+    hass: HomeAssistant, url: str, rel: str, resource: str, *, unread_blocks: bool = True
 ) -> tuple[dict, str, str] | None:
-    """Refuse to start a build while one is already in flight for this file.
+    """Refuse to start a build while one is already in flight for this file, or might be.
 
     A second job does not queue: the add-on cancels the first and reaps its log, so a retry silently
-    destroys the build it was retrying.
+    destroys the build it was retrying. A plain compile goes ahead when the job list cannot be read
+    (``unread_blocks`` False): it changes nothing on the device, and a broken add-on refuses it itself.
     """
-    active = await _esphome_active_job(hass, url, rel)
+    try:
+        active = await _esphome_active_job(hass, url, rel)
+    except _JobListUnread:
+        return (_tool_refused_before_write(_ESPHOME_JOBS_UNREAD), "invalid_request", resource) if unread_blocks else None
     if active is None:
         return None
     return (
@@ -2107,7 +2159,7 @@ async def _esphome_latest_job_for_file(hass: HomeAssistant, url: str, rel: str) 
 
 async def _esphome_job_precheck(
     hass: HomeAssistant, access_key: AccessKeyRecord, url: str, args: dict, tool_name: str,
-    allow_file: bool = False,
+    allow_file: bool = False, write: bool = False,
 ) -> tuple[tuple[dict, str, str] | None, dict]:
     """Resolve a job id and authorize the caller against the file it builds.
 
@@ -2151,6 +2203,8 @@ async def _esphome_job_precheck(
     declared = (await _esphome_scope_declared(hass, access_key, [rel])).get(rel)
     if not _esphome_file_in_scope(hass, access_key, rel, write=False, declared=declared):
         return (_tool_error(missing), "denied", f"esphome:{rel}"), {}
+    if write and not _esphome_file_in_scope(hass, access_key, rel, write=True, declared=declared):
+        return (_tool_error("Stopping this job needs Write access to its device."), "denied", f"esphome:{rel}"), {}
     return None, job
 
 
@@ -2246,7 +2300,7 @@ async def _tool_compile_esphome_firmware(
     if refusal is not None:
         return refusal
 
-    inflight = await _esphome_inflight_refusal(hass, url, rel, f"esphome:{rel}")
+    inflight = await _esphome_inflight_refusal(hass, url, rel, f"esphome:{rel}", unread_blocks=False)
     if inflight is not None:
         return inflight
 
@@ -2269,8 +2323,10 @@ async def _tool_compile_esphome_firmware(
     return _esphome_job_started(hass, res.result, rel, install=False)
 
 
-# ESPHome hostnames: lowercase letters, digits and hyphens, not starting or
-# ending with one. Builder-reported names outside this shape are not listed.
+# A name the Builder reports, which can hold the underscores ESPHome still accepts with a warning.
+# Builder-reported names outside this shape are not listed.
+_ESPHOME_LISTED_NAME_RE = re.compile(r"^[a-z0-9_-]{1,31}$")
+# The hostnames Phoenix writes: lowercase letters, digits and hyphens, not starting or ending with one.
 _ESPHOME_NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,29}[a-z0-9])?$")
 
 
@@ -2304,6 +2360,7 @@ async def _tool_clean_esphome_build(
     if inflight is not None:
         return inflight
 
+    check_request_authority()
     mark_dispatch_started()
     try:
         res = await async_builder_command(
@@ -2889,17 +2946,25 @@ async def _tool_wait_for_esphome_job(
     rel = job["configuration"]
     timeout = _clamp_job_wait(args.get("timeout"), client_ip)
     watching, phase = job, "Compiling"
-    elapsed = 0.0
+    # The Builder's own answers count too: a slow one must not carry the hold past the client's limit.
+    began, slept = time.monotonic(), 0.0
+
+    def left() -> float:
+        return timeout - max(slept, time.monotonic() - began)
 
     try:
-        while elapsed < timeout:
+        while left() > 0:
             status = watching.get("status")
             if status in _ESPHOME_JOB_TERMINAL:
                 if status != "completed":
                     break
                 # A completed compile is not the end of an install: the upload it
                 # queued behind itself is where the device actually changes.
-                nxt = await _esphome_dependent_job(hass, url, rel, str(watching.get("job_id") or ""))
+                try:
+                    async with asyncio.timeout(left()):
+                        nxt = await _esphome_dependent_job(hass, url, rel, str(watching.get("job_id") or ""))
+                except TimeoutError:
+                    break
                 if nxt is None or nxt.get("status") in _ESPHOME_JOB_TERMINAL:
                     break
                 watching, phase = nxt, "Installing"
@@ -2924,11 +2989,12 @@ async def _tool_wait_for_esphome_job(
                 },
             )
             await asyncio.sleep(ESPHOME_BUILDER_JOB_POLL_SECONDS)
-            elapsed += ESPHOME_BUILDER_JOB_POLL_SECONDS
+            slept += ESPHOME_BUILDER_JOB_POLL_SECONDS
 
             try:
-                fresh = await _esphome_job_record(hass, url, str(watching.get("job_id") or ""))
-            except BuilderUnavailable:
+                async with asyncio.timeout(max(left(), 0)):
+                    fresh = await _esphome_job_record(hass, url, str(watching.get("job_id") or ""))
+            except (BuilderUnavailable, TimeoutError):
                 # A restart or one slow reply says nothing about the build, which
                 # runs on inside the add-on, so the wait keeps its budget.
                 continue
@@ -2973,10 +3039,11 @@ async def _tool_cancel_esphome_job(
     if url is None:
         return _tool_error(_ESPHOME_BUILDER_ABSENT), "invalid_request", "cancel_esphome_job"
 
-    refusal, job = await _esphome_job_precheck(hass, access_key, url, args, "cancel_esphome_job")
+    refusal, job = await _esphome_job_precheck(hass, access_key, url, args, "cancel_esphome_job", write=True)
     if refusal is not None:
         return refusal
 
+    check_request_authority()
     rel = job["configuration"]
     body: dict[str, Any] = {"job_id": job.get("job_id"), "file": rel, "cancelled": True}
     mark_dispatch_started()
@@ -3467,7 +3534,10 @@ async def _tool_analyze_esphome_memory(
         return refusal
     values = await hass.async_add_executor_job(_esphome_scrub_values, hass, path)
     view = _esphome_entity_view(access_key, hass)
-    active = await _esphome_active_job(hass, url, rel)
+    try:
+        active = await _esphome_active_job(hass, url, rel)
+    except _JobListUnread:
+        return _tool_refused_before_write(_ESPHOME_JOBS_UNREAD), "invalid_request", f"esphome:{rel}"
     if active is not None:
         return (_tool_error(f"A firmware job for this file is {active.get('status')} (job_id "
                             f"{active.get('job_id')}). Memory analysis would cancel it; wait for it with "

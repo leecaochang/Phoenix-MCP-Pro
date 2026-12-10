@@ -42,7 +42,7 @@ from custom_components.phoenix_mcp.tools.restore import async_restore_version
 from custom_components.phoenix_mcp.version_store import VersionStore
 from custom_components.phoenix_mcp.yaml_includes import load_tagged_lenient
 from tests.runtime_fixtures import (
-    DEVICE_YAML, FakeBuilder, esphome_entry, esphome_runtime, firmware_dash,
+    DEVICE_YAML, FakeBuilder, esphome_device_info, esphome_entry, esphome_runtime, firmware_dash,
 )
 
 FILE = "rf-blaster1.yaml"
@@ -151,6 +151,7 @@ class Builder(FakeBuilder):
 
 
 async def _run(tool: str, args: dict, key, hass, data, builder, *, dash=True):
+    data.hass = data.hass or hass  # a firmware write is judged by the guardrails, which read the registries
     with patch(_DASHBOARD, return_value=firmware_dash() if dash else None), patch(_COMMAND, builder):
         return await _call_tool(tool, args, key, hass, data)
 
@@ -967,3 +968,25 @@ def test_a_text_that_does_not_parse_is_refused_without_quoting_the_file():
     with pytest.raises(EsphomeWriteRefused, match="not valid YAML") as refused:
         _splice("api: [unclosed\n")
     assert "REALAPIKEY" not in str(refused.value)
+
+
+@pytest.mark.parametrize(("domains", "mode", "outcome"), [
+    (("sensor",), None, "denied"), (("sensor", "switch"), None, "allowed"), (("sensor", "switch"), "read_only", "denied")])
+async def test_a_rename_answers_for_the_device_already_going_by_the_new_name(
+        hass, esphome_dir, esphome_entries, domains, mode, outcome):
+    """Taking another adopted device's name cuts that device off, so its scope and guardrails count too."""
+    esphome_entry(hass, esphome_entries, entity_ids=("sensor.rf_blaster1_rssi",), runtime=esphome_runtime(),
+                  data={"device_name": "rf-blaster1"})
+    esphome_entry(hass, esphome_entries, entity_ids=("switch.kitchen_plug_relay",), title="Kitchen plug",
+                  runtime=esphome_runtime(esphome_device_info(name="kitchen-plug", mac_address="AA:BB:CC:00:00:02")),
+                  data={"device_name": "kitchen-plug"})
+    _write(esphome_dir / "kitchen-main.yaml", "esphome:\n  name: kitchen-plug\n")
+    data, builder = _data(), Builder(esphome_dir, **{"devices/rename": RENAMED})
+    hass.data[DOMAIN] = data
+    data.hass = hass
+    if mode:
+        await data.rules.async_set(hass, "entities", "switch.kitchen_plug_relay", mode)
+    key = _key(tree=PermissionTree(domains={name: PermissionNode(state="GREEN") for name in domains}))
+    result = await _run("rename_esphome_device", {"file": FILE, "new_name": "kitchen-plug"}, key, hass, data, builder)
+    assert result[1] == outcome, _text(result[0])
+    assert ("devices/rename" in builder.commands) is (outcome == "allowed")

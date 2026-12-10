@@ -57,9 +57,9 @@ _YAML_FILE = {
     ),
 }
 _PROTECTED_KEYS = (
-    "homeassistant: auth_providers, auth_mfa_modules and packages; http: trusted_proxies, "
-    "use_x_forwarded_for, cors_allowed_origins, ip_ban_enabled and login_attempts_threshold; "
-    "frontend: extra_module_url; lovelace: resources"
+    "homeassistant: auth_providers, auth_mfa_modules, packages, allowlist_external_dirs and media_dirs; "
+    "http: trusted_proxies, use_x_forwarded_for, cors_allowed_origins, ip_ban_enabled and "
+    "login_attempts_threshold; frontend: extra_module_url and extra_js_url_es5; lovelace: resources and dashboards"
 )
 
 _AUTOMATION_LOCATION = {
@@ -101,8 +101,9 @@ TOOL_DEFS = (
             "exist yet. Files under www/ are served to every browser at /local/. Writing a theme "
             "reloads themes. A write is refused when the file or the new content holds what looks like a "
             "credential: keep secrets in secrets.yaml. A YAML file must parse, and a write may not add "
-            "!secret, !include, !env_var or another tag Home Assistant resolves from the host. The previous "
-            "content is kept in Changes and can be restored."
+            "!secret, !include, !env_var or another tag Home Assistant resolves from the host. A file "
+            "configuration.yaml loads as anything but a theme is refused here: change it with "
+            "set_yaml_config or patch_yaml_config. The previous content is kept in Changes and can be restored."
         ),
         "cap": CAP_FILE_WRITE,
         "inputSchema": {

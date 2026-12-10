@@ -84,7 +84,8 @@ async def request_restore(
     refusal, target, rel, current = await _target(hass, snapshot, restoring=True)
     if refusal is not None:
         return refusal
-    gate_cap, actions = CAP_YAML_WRITE, []
+    gate_cap = CAP_YAML_WRITE
+    actions: list[str] = []
     if _restore_ctx.get() is None:
         reach = await _reach(hass, target, rel, current, snapshot["content"])
         refusal, gate_cap, actions = await authoring_checks(reach, access_key, hass, data, _TOOL)

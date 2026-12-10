@@ -5,11 +5,13 @@ the file is written atomically and read back, and the version is kept in Changes
 before or after text holds a credential is refused before any approval, because its recovery
 snapshot would have to store that credential. A YAML file, or any file configuration.yaml loads,
 may not gain a tag such as !secret that Home Assistant's loader resolves from the host: a theme
-would hand the value to every signed-in user.
+would hand the value to every signed-in user. A file configuration.yaml loads anywhere but as a
+theme belongs to the YAML tools, which judge what it configures.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -34,10 +36,11 @@ from ..tool_common import (
     _tool_refused_before_write, _tool_success, _tool_uncertain, _truncate, _version_content_payload,
 )
 from ..tool_contracts import handler_arguments
+from ..tools.authoring import authoring_file_locks
 from ..tools.config_files import _resolve_fs_path
-from ..yaml_includes import YAML_READ_ERRORS, PhoenixLenientLoader
+from ..yaml_includes import FILE_WRITE_ERRORS, YAML_READ_ERRORS, PhoenixLenientLoader
 from .tool_defs import CAP_FILE_WRITE, WRITE_FILE
-from .yaml_mounts import scan_mount_points
+from .yaml_mounts import loaded_outside_themes, scan_mount_points
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -89,10 +92,15 @@ def file_snapshot(rel: str, content: str | None, snapshot_type: str = SNAPSHOT_T
 
 async def _resolve(hass: HomeAssistant, path: object) -> tuple[str, str] | None:
     """(absolute target, path relative to the configuration directory), or None outside the jail."""
-    target = await hass.async_add_executor_job(_resolve_fs_path, hass, path)
-    if target is None or not isinstance(path, str):
+    if not isinstance(path, str):
         return None
-    rel = os.path.normpath(path.strip()).replace(os.sep, "/")
+    path = path.strip()
+    target = await hass.async_add_executor_job(_resolve_fs_path, hass, path)
+    if target is None:
+        return None
+    # The file that is written names its approval, version and recovery record, never another spelling of it.
+    inside = os.path.relpath(target, await hass.async_add_executor_job(os.path.realpath, hass.config.config_dir))
+    rel = (os.path.normpath(path) if inside.startswith("..") else inside).replace(os.sep, "/")
     if rel.startswith(("/", "../")) or rel.split("/", 1)[0] not in FILESYSTEM_ALLOWED_DIRS:
         return None
     return target, rel
@@ -175,7 +183,11 @@ def _host_tag_refusal(config_dir: str, target: str, rel: str, before: str | None
 
     Home Assistant's loader resolves !secret, !env_var and !include from the host, and a theme
     goes to every signed-in user, so a write may not add such a tag; ones already in the file stay.
+    A file loaded as anything but a theme is refused: the YAML tools review what it configures.
     """
+    if loaded := loaded_outside_themes(config_dir, target):
+        return (f"Refused: configuration.yaml loads {rel} under {', '.join(loaded)}, so it is configuration and not a "
+                f"plain file. Change it with set_yaml_config or patch_yaml_config.{_NOT_OVERRIDABLE}")
     if not rel.endswith((".yaml", ".yml")) and not scan_mount_points(config_dir, target).keys:
         return None
     added = _host_tags(content)
@@ -296,6 +308,8 @@ async def apply_file(
     """Write (or, with content None, delete) one file as a recovery transaction, verified by read-back.
 
     `snapshot_type` names the recovery record family and `writer` the primitive that replaces the file.
+    A configuration file is compared and replaced under the locks of the core's own authoring tools, which
+    write the same files.
     """
     resource = f"{snapshot_type}:{rel}"
     recovery = data.config_recovery
@@ -306,7 +320,8 @@ async def apply_file(
     except ConfigurationRecoveryError as exc:
         return _tool_refused_before_write(f"{exc}{_NOT_OVERRIDABLE}"), "invalid_request", operation
     try:
-        async with recovery.resource(resource):
+        async with (recovery.resource(resource),
+                    contextlib.nullcontext() if snapshot_type == SNAPSHOT_TYPE else authoring_file_locks(hass)):
             rid = await recovery.begin(resource, operation, access_key.id, before_snapshot,
                                        expected=expected, **({"source": source} if source else {}))
             try:
@@ -323,7 +338,7 @@ async def apply_file(
                         await hass.async_add_executor_job(writer, target, content)
                     elif before is not None:
                         await hass.async_add_executor_job(_remove_file, target)
-                except OSError:
+                except FILE_WRITE_ERRORS:
                     _LOGGER.warning("Writing %s failed", rel, exc_info=True)
                     if await hass.async_add_executor_job(_read_current, target) == before:
                         await recovery.mark(rid, "not_applied", error="write_failed")

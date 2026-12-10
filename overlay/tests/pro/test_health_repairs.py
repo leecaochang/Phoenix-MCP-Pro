@@ -19,6 +19,7 @@ import pytest
 from homeassistant.auth.providers import auth_provider_from_config
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, DATA_PANELS
 from homeassistant.core import HomeAssistant
+from homeassistant.util.file import WriteError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util.dt import utcnow
@@ -705,7 +706,7 @@ async def test_a_failed_file_write_puts_secrets_yaml_back(hass, config, data, ad
     _result, _outcome, approval = await _queue(hass, data, key, "secret_move", "configuration.yaml")
 
     def refuse(path, text):
-        raise OSError("disk full")
+        raise WriteError("disk full")  # what Home Assistant's atomic writer raises
 
     monkeypatch.setattr(health_secret_move, "_write_text", refuse)
     # The core reports the failure as the tool result instead of raising.

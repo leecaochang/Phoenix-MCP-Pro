@@ -13,6 +13,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -28,7 +29,8 @@ from ..const import CAP_DENY, MAX_FILE_BYTES, REDACTION_PLACEHOLDER_RE, REDACTIO
 from ..data import PhoenixData
 from ..esphome_yaml import mask_yaml_text
 from ..request_authority import write_boundary
-from ..rules_gate import authored_guardrails
+from ..rules_gate import authored_guardrails, item_guardrail
+from ..stored_steps import stored_item_entity
 from ..tool_common import (
     _CAP_FORBIDDEN_MESSAGE, _bind_reviewed, _gate, _noting_reviewed_actions, _record_version, _restore_ctx,
     _reviewed_conflict, _tool_error, _tool_refused_before_write, _tool_success, _truncate,
@@ -219,6 +221,48 @@ def _reach_refusal(
     return None, caps
 
 
+def _items(values: list[Any], key: str) -> list[tuple[str, Any]]:
+    """(ID, configuration) of each automation, script or scene a key holds; one without an ID has an empty one."""
+    if key == "script":
+        return [(str(name), config) for value in values if isinstance(value, dict) for name, config in value.items()]
+    return [(str(item.get("id") or ""), item) for value in values
+            for item in (value if isinstance(value, list) else [value]) if isinstance(item, dict)]
+
+
+def _authored_items(reach: Mapping[str, list[Any]]) -> list[tuple[str | None, Any]]:
+    """Every configuration a side of the write holds, one automation or script at a time."""
+    items: list[tuple[str | None, Any]] = []
+    for key, values in reach.items():
+        if key in ("automation", "script"):
+            items += [(key, config) for _id, config in _items(values, key)]
+            # A shape that is neither a list of automations nor scripts by name is read whole.
+            items += [(None, value) for value in values if not isinstance(value, (list, dict))]
+        else:
+            items += [(None, value) for value in values]
+    return items
+
+
+def _changed_item_guardrails(
+    reach: WriteReach, access_key: AccessKeyRecord, hass: HomeAssistant,
+) -> tuple[str | None, list[str]]:
+    """(refusal, items on Confirm) from the guardrail on each stored item the write changes or removes."""
+    held: list[str] = []
+    for key in ("automation", "script", "scene"):
+        if key not in reach.keys:
+            continue
+        kept = _items(reach.after.get(key, []), key)
+        for item_id, config in _items(reach.before.get(key, []), key):
+            if (item_id, config) in kept:
+                continue
+            name = config.get("name" if key == "scene" else "alias") if isinstance(config, dict) else None
+            entity_id = stored_item_entity(hass, key, item_id, name if isinstance(name, str) else None)
+            refusal, confirm = item_guardrail(hass, access_key, entity_id)
+            if refusal:
+                return refusal, []
+            held += confirm
+    return None, held
+
+
 async def authoring_checks(
     reach: WriteReach, access_key: AccessKeyRecord, hass: HomeAssistant, data: PhoenixData, tool: str,
 ) -> tuple[Refusal | None, str, list[str]]:
@@ -226,7 +270,8 @@ async def authoring_checks(
 
     The authoring tools' capability and scope checks, their template check for automations and
     scripts, and a person's review for a reviewed action the write adds or a host-command key it
-    sets, whatever the capability's mode.
+    sets, whatever the capability's mode. The executor runs them again, so a guardrail set while the
+    approval waited still refuses the write.
     """
     refusal, caps = _reach_refusal(reach, access_key, hass, tool)
     if refusal is not None:
@@ -237,12 +282,13 @@ async def authoring_checks(
             return (_tool_error(message), "invalid_request", tool), CAP_YAML_WRITE, []
     # What any saved call acts on is judged when it is written, as the authoring tools judge it: an
     # automation, script, intent script or template action alike, and any other key that holds calls.
-    message, held = authored_guardrails(
-        hass, access_key, [value for values in reach.after.values() for value in values],
-        [value for values in reach.before.values() for value in values])
+    message, held = await authored_guardrails(hass, access_key, _authored_items(reach.after), _authored_items(reach.before))
     if message:
         return (_tool_error(message), "denied", tool), CAP_YAML_WRITE, []
-    actions = sorted({*reviewed_actions(dict(reach.after)) - reviewed_actions(dict(reach.before)), *held})
+    message, own = _changed_item_guardrails(reach, access_key, hass)
+    if message:
+        return (_tool_error(message), "denied", tool), CAP_YAML_WRITE, []
+    actions = sorted({*reviewed_actions(dict(reach.after)) - reviewed_actions(dict(reach.before)), *held, *own})
     actions += sorted(key for key in reach.keys & REVIEWED_KEYS
                       if any(value not in (None, {}, []) for value in reach.after.get(key, [])))
     return None, strictest_capability(access_key, CAP_YAML_WRITE, *caps) or CAP_YAML_WRITE, actions
@@ -359,8 +405,8 @@ async def _execute_set_yaml_config(
         return stale
     if message := await hass.async_add_executor_job(lambda: _set_checks(before, args, restoring=restoring)):
         return _refused(message, tool)
-    if not restoring and (refusal := _reach_refusal(await _reach(hass, target, rel, before, content),
-                                                    access_key, hass, tool)[0]):
+    if not restoring and (refusal := (await authoring_checks(
+            await _reach(hass, target, rel, before, content), access_key, hass, data, tool))[0]):
         return refusal
     result = await apply_file(hass, data, access_key, target, rel, before, content, tool,
                               snapshot_type=SNAPSHOT_TYPE, writer=_write_text)
@@ -508,7 +554,8 @@ async def _execute_patch_yaml_config(
     if isinstance(prepared, str):
         return _refused(prepared, tool)
     content = prepared.text
-    if refusal := _reach_refusal(await _reach(hass, target, rel, before, content), access_key, hass, tool)[0]:
+    if refusal := (await authoring_checks(
+            await _reach(hass, target, rel, before, content), access_key, hass, data, tool))[0]:
         return refusal
     result = await apply_file(hass, data, access_key, target, rel, before, content, tool,
                               snapshot_type=SNAPSHOT_TYPE, writer=_write_text)

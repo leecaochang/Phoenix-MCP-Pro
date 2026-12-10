@@ -35,8 +35,10 @@ from ..health.security_files import SECRET_KEYS, FileSecrets, _scan_text, _URL_C
 from ..redaction import redact_secrets_in_text
 from ..request_authority import check_request_authority
 from ..tool_common import _record_version, _tool_error, _tool_refused_before_write, _tool_uncertain
+from ..tools.authoring import authoring_file_locks
 from ..tools.config_files import _file_change_hash, _resolve_yaml_read_path
 from ..yaml_includes import (
+    FILE_WRITE_ERRORS,
     CONFIGURATION_YAML, SECRETS_YAML, YAML_READ_ERRORS, PhoenixLenientLoader, TaggedValue, YamlParseError,
     line_ending, load_tagged_lenient,
 )
@@ -248,6 +250,10 @@ class SecretMove:
                 "note": "Restart Home Assistant, or reload what uses these values, so it reads them from secrets.yaml."}
 
     async def _write(self, hass: HomeAssistant) -> None:
+        async with authoring_file_locks(hass):
+            await self._write_locked(hass)
+
+    async def _write_locked(self, hass: HomeAssistant) -> None:
         def read_both() -> tuple[str | None, str | None]:
             return _read_current(self.path), _read_current(self.secrets_path)
 
@@ -258,14 +264,14 @@ class SecretMove:
         check_request_authority()
         try:
             await hass.async_add_executor_job(_write_secrets, self.secrets_path, self.secrets_after)
-        except OSError:
+        except FILE_WRITE_ERRORS:
             _LOGGER.warning("Writing secrets.yaml for a Health repair failed")
             await self._settle_secrets(hass)
             raise RepairFailed((_tool_error("secrets.yaml could not be written; nothing changed."),
                                 "invalid_request", HEALTH_SECURITY_FIX_TOOL)) from None
         try:
             await hass.async_add_executor_job(_write_text, self.path, self.after)
-        except OSError:
+        except FILE_WRITE_ERRORS:
             _LOGGER.warning("Writing %s for a Health repair failed; putting secrets.yaml back", self.rel)
             if await hass.async_add_executor_job(_read_current, self.path) != self.before:
                 raise RepairFailed((_tool_uncertain({
@@ -291,7 +297,7 @@ class SecretMove:
                     await hass.async_add_executor_job(_write_secrets, self.secrets_path, self.secrets_before)
             if await hass.async_add_executor_job(_read_current, self.secrets_path) == self.secrets_before:
                 return
-        except (OSError, _Unreadable):
+        except (*FILE_WRITE_ERRORS, _Unreadable):
             pass
         raise RepairFailed((_tool_uncertain({
             "status": "unknown", "retry_safe": False,

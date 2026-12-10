@@ -16,7 +16,6 @@ import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from ..access_key_store import AccessKeyRecord
@@ -27,18 +26,17 @@ from ..data import PhoenixData
 from ..esphome_builder import BuilderCommandError, BuilderError, BuilderUnavailable, version_mismatch_note
 from ..esphome_constants import ESPHOME_BUILDER_REQUEST_TIMEOUT_SECONDS
 from ..esphome_yaml import declared_device
-from ..request_authority import _approved_exec_ctx, check_request_authority, write_boundary
-from ..rules_gate import (
-    async_apply_rules_to_call, entity_rule, fire_rule_blocked_event, unresolved_context_refused,
-)
+from ..request_authority import check_request_authority, write_boundary
+from ..rules_gate import entity_rule
 from ..tool_common import (
-    RULE_DENIED_MESSAGE, _CAP_FORBIDDEN_MESSAGE, _bind_reviewed, _gate, _pending_or_inline, _read_text_capped,
-    _reviewed_conflict, _tool_error, _tool_refused_before_write, _tool_success, _tool_uncertain,
+    _CAP_FORBIDDEN_MESSAGE, _bind_reviewed, _gate, _read_text_capped,
+    _reviewed_conflict, _tool_error, _tool_success, _tool_uncertain,
 )
 from ..tool_contracts import handler_arguments
 from ..tools import esphome as esphome_tools
-from ..tools.esphome import _ESPHOME_BUILDER_ABSENT, _ESPHOME_FOLLOW_NOTE, _ESPHOME_NAME_RE, _ESPHOME_NOT_FOUND
+from ..tools.esphome import _ESPHOME_BUILDER_ABSENT, _ESPHOME_FOLLOW_NOTE, _ESPHOME_NAME_RE
 from ..yaml_includes import YamlParseError
+from .esphome_draft import ESPHOME_NAME_OUT_OF_SCOPE, esphome_new_file_in_scope
 from .tool_defs import CAP_ESPHOME_WRITE, RENAME_ESPHOME_DEVICE
 
 _TOOL = RENAME_ESPHOME_DEVICE
@@ -140,6 +138,9 @@ async def esphome_rename_precheck(
             # The Device Builder writes the renamed file up front; landing on another file would replace it.
             return (_tool_error(f"A configuration named {target} already exists."), "invalid_request", resource), \
                 rel, "", None
+    # A device already going by the new name would be taken over, so the key needs it too, as a creation does.
+    if not esphome_new_file_in_scope(hass, access_key, target, new_name):
+        return (_tool_error(ESPHOME_NAME_OUT_OF_SCOPE), "denied", resource), rel, "", None
     if inflight := await esphome_tools._esphome_inflight_refusal(hass, url, rel, resource):
         return inflight, rel, "", None
     check_request_authority()
@@ -216,47 +217,6 @@ def _esphome_rename_diff(
     }
 
 
-async def esphome_rename_rule_gate(
-    hass: HomeAssistant, data: PhoenixData, access_key: AccessKeyRecord, args: dict, rel: str, diff: Any,
-    request_id: str, client_ip: str | None,
-) -> Result | None:
-    """Apply the guardrails to a rename over every registry entity of every adopted owner of the file.
-
-    Returns the refusal or pending approval, else None. As for a firmware install, an orphan file
-    has no device to judge, and owners with no entities are judged by their devices' guardrails
-    and ESPHome's.
-    """
-    declared = (await esphome_tools._esphome_scope_declared(
-        hass, access_key, [rel], write=True, reaches_device=True)).get(rel)
-    owners = esphome_tools._esphome_entries_for_file(hass, rel, declared)
-    if not esphome_tools._esphome_file_in_scope(hass, access_key, rel, write=True, declared=declared):
-        return _tool_error(_ESPHOME_NOT_FOUND), "denied", f"esphome:{rel}"
-    registry = er.async_get(hass)
-    entities = sorted({row.entity_id for entry in owners
-                       for row in er.async_entries_for_config_entry(registry, entry.entry_id)})
-    if not entities:
-        if not owners and esphome_tools._esphome_file_is_orphan(hass, rel, declared):
-            return None
-        devices = dr.async_get(hass)
-        device_ids = [device.id for entry in owners for device in dr.async_entries_for_config_entry(devices, entry.entry_id)]
-        if not (unresolved_context_refused(data, integration="esphome")
-                or any(unresolved_context_refused(data, device_id) for device_id in device_ids)):
-            return None
-    outcome = await async_apply_rules_to_call(
-        hass, data, access_key, domain="esphome", service="rename", service_data={}, entities=entities,
-        request_id=request_id or _TOOL, client_ip=client_ip,
-        confirm_approved=_approved_exec_ctx.get(), approval_tool_name=_TOOL, approval_args=args,
-        approval_diff=diff, require_all=True,
-    )
-    if outcome.blocked:
-        fire_rule_blocked_event(hass, access_key, outcome.blocked)
-    if outcome.decision == "pending":
-        return await _pending_or_inline(hass, data, access_key, outcome.approval)
-    if outcome.decision == "deny":
-        return _tool_refused_before_write(RULE_DENIED_MESSAGE), "denied", f"esphome:{rel}"
-    return None
-
-
 async def _tool_rename_esphome_device(
     args: dict, access_key: AccessKeyRecord, hass: HomeAssistant, data: PhoenixData,
     request_id: str = "", client_ip: str | None = None,
@@ -270,7 +230,7 @@ async def _tool_rename_esphome_device(
     url = esphome_tools._esphome_builder_url(hass)
     if url is None:
         return _tool_error(_ESPHOME_BUILDER_ABSENT), "invalid_request", _TOOL
-    refusal, rel, _new_name, text = await esphome_rename_precheck(hass, access_key, url, args)
+    refusal, rel, new_name, text = await esphome_rename_precheck(hass, access_key, url, args)
     if refusal is not None:
         return refusal
     args = _bind_reviewed(args, text)
@@ -278,7 +238,9 @@ async def _tool_rename_esphome_device(
     def esphome_rename_card() -> dict:
         return _esphome_rename_diff(hass, data, access_key, args, rel)
 
-    refused = await esphome_rename_rule_gate(hass, data, access_key, args, rel, esphome_rename_card, request_id, client_ip)
+    refused, args = await esphome_tools.esphome_flash_gate(
+        hass, data, access_key, args, rel, esphome_rename_card, request_id, client_ip,
+        tool=_TOOL, service="rename", new_name=new_name)
     if refused is not None:
         return refused
     cap = strictest_capability(access_key, CAP_ESPHOME_WRITE, "cap_esphome_flash") or CAP_ESPHOME_WRITE
@@ -309,9 +271,9 @@ async def _execute_rename_esphome_device(
         return refusal
     if stale := _reviewed_conflict(args, text, _TOOL):
         return stale
-    refused = await esphome_rename_rule_gate(
+    refused, args = await esphome_tools.esphome_flash_gate(
         hass, data, access_key, args, rel, lambda: _esphome_rename_diff(hass, data, access_key, args, rel),
-        request_id, client_ip)
+        request_id, client_ip, tool=_TOOL, service="rename", new_name=new_name)
     if refused is not None:
         return refused
     payload: dict[str, Any] = {"configuration": rel, "new_name": new_name}

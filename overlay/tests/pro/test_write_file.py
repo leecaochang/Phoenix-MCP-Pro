@@ -280,3 +280,43 @@ async def test_a_recovery_restore_refuses_a_file_changed_since_the_receipt(hass,
         "snapshot_digest": receipt["snapshot_digest"], "target_fingerprint": receipt["target_fingerprint"],
     }, key, hass, data)
     assert outcome == "invalid_request" and _read(path) == EDITED
+
+
+async def test_a_write_the_folder_refuses_changes_nothing_and_blocks_nothing(hass, config):
+    """Home Assistant's writer raises its own error for a full disk or a read-only folder: nothing was written."""
+    data, www = _data(), os.path.join(config, "www")
+    os.chmod(www, 0o555)
+    try:
+        content, outcome, _ = await _call(hass, _key(), data, path="www/a.js", content=CARD, expected_hash="")
+    finally:
+        os.chmod(www, 0o755)
+    assert outcome == "invalid_request" and "nothing changed" in _text(content)
+    assert [row["phase"] for row in data.config_recovery.records()] == ["not_applied"]
+    content, outcome, _ = await _call(hass, _key(), data, path="www/a.js", content=CARD, expected_hash="")
+    assert outcome == "allowed", _text(content)
+
+
+async def test_the_history_names_the_file_that_was_written(hass, config):
+    data = _data()
+    os.symlink(os.path.join(config, "themes"), os.path.join(config, "www", "shared"))
+    for path, written in (("www/a.js ", "www/a.js"), ("www/shared/b.txt", "www/shared/b.txt")):
+        content, outcome, _ = await _call(hass, _key(), data, path=path, content=CARD, expected_hash="")
+        assert outcome == "allowed", _text(content)
+        version = data.versions.list_recent()[0]
+        assert os.path.realpath(os.path.join(config, version.resource_id)) == os.path.realpath(os.path.join(config, written))
+
+
+@pytest.mark.parametrize(("configuration", "path", "outcome"), [
+    ("shell_command: !include www/cmds.yaml\n", "www/cmds.yaml", "invalid_request"),
+    ("automation: !include_dir_merge_list themes/\n", "themes/night.yaml", "invalid_request"),
+    ("frontend: !include themes/frontend.yaml\n", "themes/frontend.yaml", "invalid_request"),
+    ("frontend:\n  themes: !include_dir_merge_named themes\n", "themes/night.yaml", "allowed"),
+    ("logger:\n", "www/cmds.yaml", "allowed"),
+])
+async def test_a_file_the_configuration_loads_belongs_to_the_yaml_tools(hass, config, configuration, path, outcome):
+    """The YAML tools review what a configuration file does; a theme is the only one write_file may change."""
+    with open(os.path.join(config, "configuration.yaml"), "w", encoding="utf-8") as stream:
+        stream.write(configuration)
+    content, result, _ = await _call(hass, _key(), _data(), path=path, content="wipe: 'echo hi'\n", expected_hash="")
+    assert result == outcome, _text(content)
+    assert (_read(os.path.join(config, path)) is not None) is (outcome == "allowed")

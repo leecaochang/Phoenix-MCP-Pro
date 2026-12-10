@@ -17,11 +17,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util.dt import utcnow
 
 from custom_components.phoenix_mcp import catalog_text
 from custom_components.phoenix_mcp.access_key_store import AccessKeyRecord, PermissionNode, PermissionTree
-from custom_components.phoenix_mcp.const import REDACTION_SENTINEL
+from custom_components.phoenix_mcp.const import DOMAIN, REDACTION_SENTINEL
 from custom_components.phoenix_mcp.data import PhoenixData
 from custom_components.phoenix_mcp.edition import RECOVERY_ADAPTERS, VERSION_RESTORERS
 from custom_components.phoenix_mcp.pro import yaml_mounts, yaml_restore
@@ -275,6 +276,9 @@ async def test_an_unreadable_protected_branch_or_configuration_refuses(hass, con
     ("default_config:\n", "default_config:\nhomeassistant: !include templates.yaml\n", "homeassistant"),
     ("lovelace: !include a.yaml\n", "lovelace: !include b.yaml\n", "lovelace"),
     ("http: !include a.yaml\n", "http:\n  server_port: 8123\n", "http"),
+    ("logger:\n", "logger:\nlovelace:\n  dashboards:\n    a-b:\n      filename: .storage/auth\n", "lovelace.dashboards"),
+    ("logger:\n", "logger:\nhomeassistant:\n  allowlist_external_dirs: [/config]\n", "homeassistant.allowlist_external_dirs"),
+    ("logger:\n", "logger:\nhomeassistant:\n  media_dirs:\n    all: /config\n", "homeassistant.media_dirs"),
 ])
 async def test_a_protected_subtree_change_is_refused(hass, config, before, after, path):
     _write(config, "configuration.yaml", before)
@@ -616,6 +620,63 @@ TEMPLATE_TRIGGER = (
 TEMPLATE_PLAIN = "- sensor:\n    - name: x\n      state: '1'\n"
 
 
+SCRIPT = "open_up:\n  alias: Open up\n  sequence:\n    - action: light.turn_on\n      target:\n        entity_id: light.kitchen\n"
+
+
+@pytest.mark.parametrize("mode", ["read_only", "hide"])
+@pytest.mark.parametrize("how", ["automation_replace", "automation_remove", "automation_without_id", "script_set", "script_patch_remove"])
+async def test_a_yaml_write_cannot_change_an_item_its_own_guardrail_protects(hass, authored, mode, how):
+    """The guardrail on a script or automation governs its stored text, whichever tool writes it."""
+    data, key = _data(), _grant(cap_automation_write="allow", cap_script_write="allow")
+    hass.data[DOMAIN] = data
+    domain, rel = ("script", "scripts.yaml") if how.startswith("script") else ("automation", "automations.yaml")
+    text = SCRIPT if domain == "script" else UNLOCK
+    if how == "automation_without_id":
+        text = "- alias: Unlock\n  triggers: []\n  actions: []\n"
+        hass.states.async_set("automation.unlock", "on")
+    else:
+        unique_id = "open_up" if domain == "script" else "unlock_timer"
+        er.async_get(hass).async_get_or_create(domain, domain, unique_id, suggested_object_id="unlock")
+        hass.states.async_set(f"{domain}.unlock", "on", {"id": unique_id})
+    _write(authored, rel, text)
+    await data.rules.async_set(hass, "entities", f"{domain}.unlock", mode)
+    call = {"file": rel, "expected_hash": _hash(authored, rel)}
+    if how == "automation_replace":
+        content, outcome, _ = await _set(hass, key, data, content=LIGHT.replace("id: lights", "id: unlock_timer"), **call)
+    elif how == "automation_without_id":
+        content, outcome, _ = await _set(hass, key, data, content=text.replace("triggers: []", "triggers: []\n  mode: single"), **call)
+    elif how == "automation_remove":
+        content, outcome, _ = await _set(hass, key, data, content="[]\n", remove_entries=1, **call)
+    elif how == "script_set":
+        content, outcome, _ = await _set(hass, key, data, content=SCRIPT.replace("turn_on", "turn_off"), **call)
+    else:
+        content, outcome, _ = await _patch(hass, key, data, path=["open_up"], op="remove", **call)
+    assert outcome == "denied", (outcome, _text(content)[:200])
+    assert _read(authored, rel) == text
+
+
+@pytest.mark.parametrize("tool", ["set_yaml_config", "patch_yaml_config"])
+async def test_a_guardrail_set_while_the_approval_waits_refuses_the_write(hass, authored, tool):
+    """An approval satisfies Confirm for the reviewed write, never for an entity made Read-only since."""
+    data, key = _data(), _grant(cap_automation_write="allow", cap_script_write="allow")
+    hass.data[DOMAIN] = data
+    await data.rules.async_set(hass, "entities", "lock.front_door", "confirm")
+    if tool == "set_yaml_config":
+        rel, before = "automations.yaml", _read(authored, "automations.yaml")
+        first, outcome, _ = await _set(hass, key, data, file=rel, content=UNLOCK, expected_hash=_hash(authored, rel))
+    else:
+        rel, before = "scripts.yaml", SCRIPT
+        _write(authored, rel, SCRIPT)
+        first, outcome, _ = await _patch(
+            hass, key, data, file=rel, path=["open_up", "sequence"], op="set", expected_hash=_hash(authored, rel),
+            content="- action: lock.unlock\n  target:\n    entity_id: lock.front_door\n")
+    assert outcome == "pending_approval", _text(first)[:300]
+    await data.rules.async_set(hass, "entities", "lock.front_door", "read_only")
+    content, outcome, _ = await async_execute_approved_tool(tool, _args(data.store.pending[0]), key, hass, data)
+    assert outcome == "denied", _text(content)[:200]
+    assert _read(authored, rel) == before
+
+
 @pytest.mark.parametrize("rel,line,before,content,cap", [
     ("intents.yaml", "intent_script: !include intents.yaml\n", "{}\n", INTENT, "cap_script_write"),
     ("templates.yaml", "template: !include templates.yaml\n", "[]\n", TEMPLATE_TRIGGER, "cap_automation_write"),
@@ -862,3 +923,46 @@ def test_the_protected_table_is_read_only():
     with pytest.raises(TypeError):
         yaml_mounts.YAML_PROTECTED_SUBTREES["http"] = frozenset()  # type: ignore[index]
     assert all(isinstance(children, frozenset) for children in yaml_mounts.YAML_PROTECTED_SUBTREES.values())
+
+
+@pytest.mark.parametrize("include", [
+    ".storage/auth", ".storage/not_there_yet", "secrets.yaml", "../outside.yaml", "esphome/plug.yaml", "linked.yaml"])
+async def test_an_include_of_a_file_that_holds_credentials_is_refused(hass, config, include):
+    """Loaded under an ordinary key, such a file would end in a state attribute every user sees."""
+    _write(config, ".storage/auth", '{"data": {"refresh_tokens": []}}')
+    _write(config, "secrets.yaml", "wifi: hunter2\n")
+    _write(config, "esphome/plug.yaml", "wifi:\n  password: hunter2\n")
+    os.link(os.path.join(config, "secrets.yaml"), os.path.join(config, "linked.yaml"))
+    before = _read(config, "configuration.yaml")
+    content, outcome, _ = await _set(
+        hass, _key(), _data(), expected_hash=_hash(config),
+        content=CONFIG + f"homeassistant:\n  customize:\n    sensor.x:\n      info: !include {include}\n")
+    assert outcome == "invalid_request", _text(content)
+    assert _read(config, "configuration.yaml") == before
+
+
+async def test_a_yaml_write_waits_for_a_core_authoring_write_of_the_same_file(hass, authored, monkeypatch):
+    """Both replace automations.yaml, so one that starts while the other compares must not be lost."""
+    from custom_components.phoenix_mcp import yaml_includes
+    from custom_components.phoenix_mcp.pro import files
+    from custom_components.phoenix_mcp.tools import authoring
+
+    original, started = files._check_authority_before_dispatch, []
+
+    async def core_write() -> None:
+        async with authoring._get_automation_lock(hass):
+            result = await hass.async_add_executor_job(
+                yaml_includes.automation_write, authored, "made_by_core", {"alias": "Core", "triggers": [], "actions": []}, True)
+            assert result.ok, result
+
+    async def meanwhile(recovery, rid):
+        started.append(asyncio.ensure_future(core_write()))
+        await asyncio.sleep(0.05)
+        await original(recovery, rid)
+
+    monkeypatch.setattr(files, "_check_authority_before_dispatch", meanwhile)
+    _, outcome, _ = await _set(hass, _key(cap_automation_write="allow"), _data(), file="automations.yaml",
+                               content=LIGHT, expected_hash=_hash(authored, "automations.yaml"))
+    await asyncio.gather(*started)
+    final = _read(authored, "automations.yaml")
+    assert outcome == "allowed" and "alias: Core" in final and "id: lights" in final

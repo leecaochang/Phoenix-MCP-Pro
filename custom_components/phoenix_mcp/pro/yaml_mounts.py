@@ -19,6 +19,7 @@ from types import MappingProxyType
 from typing import Any
 
 from ..const import REVIEWED_ACTION_DOMAINS
+from ..esphome_yaml import links_to_secrets_yaml
 from ..yaml_includes import (
     CONFIGURATION_YAML, INCLUDE_TAGS, MAX_INCLUDE_DEPTH, TaggedValue, YamlParseError, _iter_dir_files,
     _resolve_include_path, is_secrets_file, load_tagged_lenient,
@@ -40,17 +41,23 @@ REVIEWED_KEYS = REVIEWED_ACTION_DOMAINS | frozenset({"command_line"})
 _EXPAND_FILE_BUDGET = 1000
 
 # Keys under configuration.yaml's own top level that redefine Home Assistant's trust boundary:
-# authentication, proxy trust, brute-force defences, packages, and code every dashboard loads.
+# authentication, proxy trust, brute-force defences, packages, the folders it may touch, and the code
+# and files every dashboard loads.
 # Adding, removing or changing any of them is refused. Keys a write may still change, such as
 # automation, script, scene, shell_command and command_line, meet the authoring checks instead.
 YAML_PROTECTED_SUBTREES: Mapping[str, frozenset[str]] = MappingProxyType({
-    "homeassistant": frozenset({"auth_providers", "auth_mfa_modules", "packages"}),
+    "homeassistant": frozenset({
+        "auth_providers", "auth_mfa_modules", "packages",
+        # Which folders actions may read and write, and which are served as media.
+        "allowlist_external_dirs", "whitelist_external_dirs", "media_dirs",
+    }),
     "http": frozenset({
         "trusted_proxies", "use_x_forwarded_for", "cors_allowed_origins",
         "ip_ban_enabled", "login_attempts_threshold",
     }),
-    "frontend": frozenset({"extra_module_url"}),
-    "lovelace": frozenset({"resources"}),
+    "frontend": frozenset({"extra_module_url", "extra_js_url_es5"}),
+    # A YAML dashboard serves the file it names to every signed-in user.
+    "lovelace": frozenset({"resources", "dashboards"}),
 })
 
 _MISSING = object()
@@ -172,6 +179,36 @@ def scan_mount_points(config_dir: str, target: str) -> MountScan:
     return MountScan(frozenset(reached), frozenset(opaque), readable=True)
 
 
+def loaded_outside_themes(config_dir: str, target: str) -> list[str]:
+    """The configuration.yaml keys that load a file as anything but a frontend theme."""
+    scan = scan_mount_points(config_dir, target)
+    loaded = scan.keys - {"frontend"}
+    if "frontend" in scan.keys and _frontend_loads_outside_themes(config_dir, os.path.realpath(target)):
+        loaded |= {"frontend"}
+    return sorted(loaded)
+
+
+def _frontend_loads_outside_themes(config_dir: str, target: str) -> bool:
+    """Whether the frontend configuration loads a file anywhere but under its ``themes`` key."""
+    config_path = os.path.join(config_dir, CONFIGURATION_YAML)
+    root = _load_lenient_file(config_path)
+    pending = [(config_path, value, 0) for key, value in root.items() if str(key).split(" ", 1)[0] == "frontend"]
+    while pending:
+        containing, node, depth = pending.pop()
+        if isinstance(node, TaggedValue) and node.tag == "!include" and depth <= MAX_INCLUDE_DEPTH:
+            path = _resolve_include_path(containing, node.value, config_dir)
+            if path is None or path == target or not os.path.isfile(path):
+                return True
+            pending.append((path, _load_lenient_file(path), depth + 1))
+        elif isinstance(node, dict):
+            others = [value for key, value in node.items() if key != "themes"]
+            if _reaches_target(_collect_directives(containing, others, config_dir), target, config_dir, 1, set())[0]:
+                return True
+        elif node is not None:
+            return True
+    return False
+
+
 def mount_refusal(config_dir: str, target: str, rel: str) -> str | None:
     """Why a write to an included file is refused, or None when it lands only under ordinary keys.
 
@@ -186,8 +223,8 @@ def mount_refusal(config_dir: str, target: str, rel: str) -> str | None:
                 f"where {rel} is loaded into the configuration. Fix {CONFIGURATION_YAML} first.")
     if loaded_under := sorted(scan.keys & protected):
         return (f"Refused: {CONFIGURATION_YAML} loads {rel} under {', '.join(loaded_under)}, which holds keys "
-                "that define Home Assistant's own authentication, proxy trust, packages and dashboard "
-                "code-loading. Those cannot be written through this tool wherever they live; an "
+                "that define Home Assistant's own authentication, proxy trust, packages, folder access and "
+                "what dashboards load. Those cannot be written through this tool wherever they live; an "
                 "administrator edits them by hand.")
     if unproven := sorted(scan.opaque & protected):
         return (f"Refused: the {', '.join(unproven)} configuration includes a file that could not be read, "
@@ -239,8 +276,8 @@ def protected_refusal(old_text: str | None, new_text: str, *, allow_aliases: boo
     if not changed:
         return None
     return (f"Refused: this write changes protected configuration keys: {', '.join(changed)}. These keys "
-            "define Home Assistant's own authentication, proxy trust, packages and dashboard code-loading, "
-            "so they cannot be added, removed or changed through this tool. Leave them exactly as they are; "
+            "define Home Assistant's own authentication, proxy trust, packages, folder access and what "
+            "dashboards load, so they cannot be added, removed or changed through this tool. Leave them exactly as they are; "
             "an administrator edits them by hand.")
 
 
@@ -344,10 +381,13 @@ class _Expansion:
         """
         real = os.path.realpath(path)
         self.budget -= 1
+        if _within(self.base, real) and self._private(real):
+            self.unreadable = True
+            return None
         if _within(self.base, real) and not os.path.lexists(real):
             return None
         if (self.budget < 0 or depth > MAX_INCLUDE_DEPTH or real in chain or not _within(self.base, real)
-                or is_secrets_file(real) or not os.path.isfile(real)):
+                or is_secrets_file(real) or not os.path.isfile(real) or links_to_secrets_yaml(real, self.base)):
             self.unreadable = True
             return None
         try:
@@ -356,6 +396,14 @@ class _Expansion:
             self.unreadable = True
             return None
         return self.node(document, real, depth, (*chain, real))
+
+    def _private(self, real: str) -> bool:
+        """Whether a file is Home Assistant's own storage or an ESPHome device file, which hold credentials.
+
+        Loaded as configuration, its content could end in a state attribute every user sees.
+        """
+        parts = [part.casefold() for part in os.path.relpath(real, self.base).split(os.sep)]
+        return parts[0] == "esphome" or any(part.startswith(".") for part in parts)
 
     def node(self, node: Any, containing: str, depth: int, chain: tuple[str, ...]) -> Any:
         """`node` with every include replaced by what it loads, flavor by flavor."""

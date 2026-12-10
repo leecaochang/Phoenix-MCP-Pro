@@ -21,9 +21,9 @@ from .pro.tool_defs import (
 _NEEDS_BUILDER = "needs a running Device Builder; Pro's own tests approve it against a fake one"
 _DEVICE_FILE = "an ESPHome device file; the device runs its old firmware until an install, which the guardrails judge"
 _YAML_CONFIG = (
-    "configuration text, actuating nothing until it runs; an automation, script, scene, intent script, "
-    "template action or host command it changes meets the authoring tools' capability and review checks, "
-    "which apply no guardrail either"
+    "configuration text, actuating nothing until it runs; yaml_files.authoring_checks judges what the steps it "
+    "adds reach and the guardrail on each automation, script or scene it changes, before the approval and again "
+    "when the approved write runs"
 )
 
 EDITION_SPEC = EditionSpec(

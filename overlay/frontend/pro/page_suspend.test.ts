@@ -52,6 +52,18 @@ describe("keeping the page awake for a running turn", () => {
     expect(app.hass.suspendWhenHidden).toBe(true);
   });
 
+  it("keeps a later turn's hold when a turn from before the page went away ends", () => {
+    const before = keepPageAwakeWhileHidden();
+    window.dispatchEvent(new Event("pagehide"));
+    const after = keepPageAwakeWhileHidden();
+    before();
+    expect(app.hass.suspendWhenHidden).toBe(false);
+    expect(localStorage.getItem("phoenix_mcp_suspend_hold")).not.toBeNull();
+    after();
+    expect(app.hass.suspendWhenHidden).toBe(true);
+    expect(localStorage.getItem("phoenix_mcp_suspend_hold")).toBeNull();
+  });
+
   it("treats an unset option as on, as Home Assistant does", () => {
     app.remove();
     mountHomeAssistant(undefined);
@@ -76,15 +88,15 @@ describe("keeping the page awake for a running turn", () => {
 });
 
 describe("a page that stopped while holding the option", () => {
+  // What such a page leaves behind; the page that finds it has held nothing itself.
   const abandoned = () => {
-    keepPageAwakeWhileHidden();
-    expect(app.hass.suspendWhenHidden).toBe(false);
+    app.hass.suspendWhenHidden = false;
+    localStorage.setItem("phoenix_mcp_suspend_hold", String(Date.now()));
   };
 
   it("gets it back on a later load", () => {
     vi.useFakeTimers();
     abandoned();
-    vi.clearAllTimers();
     vi.advanceTimersByTime(600_000);
     releaseAbandonedHold();
     expect(app.hass.suspendWhenHidden).toBe(true);
@@ -94,7 +106,6 @@ describe("a page that stopped while holding the option", () => {
   it("gets it back after the beat runs out when the reload came straight away", () => {
     vi.useFakeTimers();
     abandoned();
-    vi.clearAllTimers();
     releaseAbandonedHold();
     expect(app.hass.suspendWhenHidden).toBe(false);
     vi.advanceTimersByTime(180_000);
@@ -110,6 +121,26 @@ describe("a page that stopped while holding the option", () => {
     release();
     expect(app.hass.suspendWhenHidden).toBe(true);
     expect(localStorage.getItem("phoenix_mcp_suspend_hold")).toBeNull();
+  });
+
+  it("waits for it once, however often the panel is opened meanwhile", () => {
+    vi.useFakeTimers();
+    abandoned();
+    for (let open = 0; open < 3; open += 1) releaseAbandonedHold();
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it("does not take this page's own hold when its beat fell behind, whichever bundle asks", async () => {
+    // The panel and Agent Chat are separate bundles, each with its own copy of this module.
+    vi.resetModules();
+    const panel = await import("./page_suspend");
+    const release = keepPageAwakeWhileHidden();
+    localStorage.setItem("phoenix_mcp_suspend_hold", String(Date.now() - 600_000));
+    releaseAbandonedHold();
+    panel.releaseAbandonedHold();
+    expect(app.hass.suspendWhenHidden).toBe(false);
+    release();
+    expect(app.hass.suspendWhenHidden).toBe(true);
   });
 
   it("changes nothing with no hold on record", () => {

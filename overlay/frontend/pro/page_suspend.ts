@@ -20,6 +20,10 @@ const HOLD_BEAT_MS = 30_000;
 // A hidden page's timers can slow to one a minute.
 const HOLD_STALE_MS = 180_000;
 
+// The panel and Agent Chat are separate bundles, each with its own copy of this module, so the
+// page itself says whether one of them holds the option now.
+const page = globalThis as { __phxSuspendHeld?: boolean };
+
 function writeHold(): void {
   try { localStorage.setItem(HOLD_STORAGE_KEY, String(Date.now())); } catch { /* storage blocked: skip */ }
 }
@@ -32,8 +36,13 @@ function setSuspend(app: HomeAssistantElement, suspend: boolean): void {
   app.dispatchEvent(new CustomEvent("hass-suspend-when-hidden", { detail: { suspend } }));
 }
 
+let recheck: number | undefined;
+
 /** Give the option back after a page that held it stopped without releasing. */
 export function releaseAbandonedHold(): void {
+  window.clearTimeout(recheck);
+  // This page's own hold ends with its turn, however late a sleeping computer lets it beat.
+  if (page.__phxSuspendHeld) return;
   let held: number;
   try {
     held = Number(localStorage.getItem(HOLD_STORAGE_KEY));
@@ -43,7 +52,7 @@ export function releaseAbandonedHold(): void {
   if (!held) return;
   const age = Date.now() - held;
   if (age < HOLD_STALE_MS) {
-    window.setTimeout(releaseAbandonedHold, HOLD_STALE_MS - age);
+    recheck = window.setTimeout(releaseAbandonedHold, HOLD_STALE_MS - age);
     return;
   }
   clearHold();
@@ -76,10 +85,16 @@ function startHold(): (() => void) | null {
   const app = document.querySelector<HomeAssistantElement>("home-assistant");
   if (!app?.hass || app.hass.suspendWhenHidden === false) return null;
   setSuspend(app, false);
+  page.__phxSuspendHeld = true;
   writeHold();
   const beat = window.setInterval(writeHold, HOLD_BEAT_MS);
+  let released = false;
   const release = () => {
+    // A turn can end after pagehide released its hold, when a later turn may have one of its own.
+    if (released) return;
+    released = true;
     hold = null;
+    page.__phxSuspendHeld = false;
     window.removeEventListener("pagehide", release);
     window.clearInterval(beat);
     clearHold();

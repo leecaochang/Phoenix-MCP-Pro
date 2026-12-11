@@ -25,6 +25,11 @@ def core_settings_reason(names: Iterable[str]) -> ReviewText:
     return review_text("reviewed.coreConfiguration", settings=sorted(names))
 
 
+def sharing_reason(integrations: list[str]) -> ReviewText:
+    """The reason for a change to integrations that share the home, named as configuration.yaml names them."""
+    return review_text("reviewed.homeSharing", integrations=integrations)
+
+
 def noting_reasons(diff: DiffSource, reasons: list[str]) -> DiffSource:
     """A diff that tells the reviewer why this change waits for them; unchanged when nothing sent it there."""
     if not reasons:

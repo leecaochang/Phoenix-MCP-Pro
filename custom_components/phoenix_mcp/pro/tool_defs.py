@@ -59,7 +59,7 @@ _YAML_FILE = {
 _PROTECTED_KEYS = (
     "homeassistant: auth_providers, auth_mfa_modules, packages, allowlist_external_dirs and media_dirs; "
     "http: trusted_proxies, use_x_forwarded_for, cors_allowed_origins, ip_ban_enabled and "
-    "login_attempts_threshold; frontend: extra_module_url and extra_js_url_es5; lovelace: resources and dashboards"
+    "login_attempts_threshold; frontend: extra_module_url, extra_js_url_es5, development_repo and development_pr; lovelace: resources and dashboards"
 )
 
 _AUTOMATION_LOCATION = {
@@ -144,7 +144,9 @@ TOOL_DEFS = (
             "other configuration names, templates included, must exist and be one this key can write. A write "
             "waits for a person, whatever the mode, when it adds or changes shell_command, rest_command, "
             "command_line, python_script, pyscript, hassio or panel_custom entries or the home's name, location, "
-            "radius, time zone, country, currency, language, units or addresses under homeassistant:, or names "
+            "radius, time zone, country, currency, language, units or addresses under homeassistant:, an integration "
+            "that shares the home with another system, such as homekit, google_assistant, prometheus, mqtt_statestream "
+            "or emulated_hue, or the recorder's db_url, or names "
             "entities only by a pattern, a query or a template that cannot be read. !env_var, a tag on a key, and "
             "a customization of entity_id, group_entities or id are refused. A file "
             "that does not parse stops Home Assistant from starting, so run "

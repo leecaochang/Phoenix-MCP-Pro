@@ -52,8 +52,10 @@ from ..yaml_includes import CONFIGURATION_YAML, YAML_READ_ERRORS, YamlParseError
 from . import yaml_patch
 from .files import _read, apply_file, file_snapshot, keeping_permissions
 from .tool_defs import CAP_YAML_WRITE, PATCH_YAML_CONFIG, SET_YAML_CONFIG
-from .review_reasons import core_settings_reason, noting_reasons
-from .yaml_judge import changed_core_settings, changed_parts, named_in, runs_actions, scene_configs, trusted_customizations
+from .review_reasons import core_settings_reason, noting_reasons, sharing_reason
+from .yaml_judge import (
+    changed_core_settings, changed_parts, named_in, runs_actions, scene_configs, shares_home, trusted_customizations,
+)
 from .yaml_mounts import (
     ACTION_CAP, AUTHORED_KEYS, REVIEWED_KEYS, WriteReach, declared_entry_removals, mount_refusal, patch_declared_removals,
     protected_refusal, removal_refusal, removed_list_entries, removed_top_level_keys, write_reach,
@@ -378,9 +380,9 @@ async def authoring_checks(
 
     The authoring tools' capability and scope checks, their template check for automations and
     scripts, the helper tools' check on every entity other configuration names, and a person's review
-    for a reviewed action the write adds, a key that runs code, a core setting it changes, or entities
-    it does not name, whatever the capability's mode. The executor runs them again, so a guardrail set while the approval waited
-    still refuses the write.
+    for a reviewed action the write adds, a key that runs code, a core setting it changes, a key that
+    shares the home with another system, or entities it does not name, whatever the capability's mode.
+    The executor runs them again, so a guardrail set while the approval waited still refuses the write.
     """
     if refusal := _content_refusals(reach, tool):
         return refusal, CAP_YAML_WRITE, []
@@ -407,6 +409,8 @@ async def authoring_checks(
                       if any(value not in (None, {}, []) for value in reach.after.get(key, [])))
     if settings := changed_core_settings(reach.before.get("homeassistant", []), reach.after.get("homeassistant", [])):
         actions.append(core_settings_reason(settings))
+    if sharing := shares_home(reach.before, reach.after):
+        actions.append(sharing_reason(sharing))
     return None, strictest_capability(access_key, CAP_YAML_WRITE, *caps) or CAP_YAML_WRITE, actions
 
 

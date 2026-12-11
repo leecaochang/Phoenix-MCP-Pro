@@ -11,7 +11,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -1114,8 +1116,11 @@ async def test_entities_that_cannot_be_named_wait_for_a_person_at_allow(hass, co
     _, outcome, _ = await _set(hass, _key(), data, content=text + block, expected_hash=_hash(config))
     assert outcome == "pending_approval" and _read(config, "configuration.yaml") == text
     diff = data.store.pending[0]["diff"]
-    assert diff["reviewed_actions_key"] == [{"key": f"reviewText.reviewed.{reason}"}]
-    assert len(diff["reviewed_actions"]) == 1
+    # An integration that shares the home is named as well, whatever its filter.
+    reasons = [entry["key"] for entry in diff["reviewed_actions_key"]]
+    shares = block.startswith(("mqtt_statestream", "homekit"))
+    assert reasons == [f"reviewText.reviewed.{reason}", *["reviewText.reviewed.homeSharing"] * shares]
+    assert len(diff["reviewed_actions"]) == len(reasons)
 
 
 async def test_a_confirm_guardrail_holds_configuration_that_drives_the_entity(hass, config):
@@ -1308,6 +1313,78 @@ async def test_a_core_setting_waits_in_an_include_and_in_a_patch(hass, config):
     _, outcome, _ = await _patch(hass, _key(), data, key_path="homeassistant.latitude", content="2.0",
                                  expected_hash=_hash(config))
     assert outcome == "pending_approval" and "latitude: 1.0" in _read(config, "configuration.yaml")
+
+
+def test_the_sharing_integrations_are_the_ones_home_assistant_has():
+    """Every integration set up in YAML that watches or filters the whole home is judged, or listed here with why not."""
+    import homeassistant.components as components
+    from custom_components.phoenix_mcp.pro.yaml_judge import SHARING_KEYS
+
+    stays_home = {
+        "anthropic", "api", "assist_pipeline", "config", "conversation", "geosphere_austria_warnings",
+        "google_generative_ai_conversation", "history", "insteon", "logbook", "ollama", "openai_conversation",
+        "recorder", "ssdp", "websocket_api", "wyoming", "zwave_js",
+    }
+    names_its_entities = {"knx", "ntfy", "sql"}
+    no_yaml = {"datadog"}
+    watches = re.compile(r"\b(EVENT_STATE_CHANGED|MATCH_ALL|EntityFilter|(INCLUDE_EXCLUDE_BASE_)?FILTER_SCHEMA"
+                         r"|CONF_EXPOSE_BY_DEFAULT)\b")
+    found = set()
+    for folder in Path(components.__path__[0]).iterdir():
+        setup = folder / "__init__.py"
+        if setup.is_file() and re.search(r"^CONFIG_SCHEMA", setup.read_text(), re.M) and any(
+                watches.search(source.read_text()) for source in folder.glob("*.py")):
+            found.add(folder.name)
+    assert found - stays_home - names_its_entities - no_yaml == SHARING_KEYS
+
+
+@pytest.mark.parametrize("block", [
+    "prometheus:\n", "mqtt_statestream:\n  base_topic: home\n", "emulated_hue:\n  listen_port: 8300\n",
+    "homekit:\n  - name: Bridge\n", "influxdb lab:\n  max_retries: 3\n",
+])
+async def test_sharing_the_home_as_yaml_always_waits_for_a_person(hass, config, block):
+    data, key = _data(), _key()
+    _, outcome, _ = await _set(hass, key, data, content=CONFIG + block, expected_hash=_hash(config))
+    assert outcome == "pending_approval" and _read(config, "configuration.yaml") == CONFIG
+    name = re.split(r"[ :]", block)[0]
+    diff = data.store.pending[0]["diff"]
+    assert diff["reviewed_actions"] == [f"an integration that shares your home with another system ({name})"]
+    assert diff["reviewed_actions_key"] == [
+        {"key": "reviewText.reviewed.homeSharing", "params": {"integrations": [name]}}]
+    _, outcome, _ = await async_execute_approved_tool("set_yaml_config", _args(data.store.pending[0]), key, hass, data)
+    assert outcome == "allowed" and _read(config, "configuration.yaml") == CONFIG + block
+
+
+@pytest.mark.parametrize(("before", "after", "outcome"), [
+    ("prometheus:\n  filter:\n    include_entities: []\n", "prometheus:\n", "pending_approval"),
+    ("prometheus:\n  namespace: a\n", "prometheus:\n  namespace: a\nlogger:\n  default: info\n", "allowed"),
+    ("prometheus:\n  namespace: a\n", "", "allowed"),
+])
+async def test_dropping_a_filter_waits_and_removing_or_leaving_the_integration_does_not(
+        hass, config, before, after, outcome):
+    _write(config, "configuration.yaml", CONFIG + before)
+    _, found, _ = await _set(hass, _key(), _data(), content=CONFIG + after, expected_hash=_hash(config),
+                             remove_keys=[] if after else ["prometheus"])
+    assert found == outcome
+
+
+async def test_moving_the_history_to_another_database_waits_for_a_person(hass, config):
+    data = _data()
+    moved = CONFIG.replace("  purge_keep_days: 10\n", "  purge_keep_days: 10\n  db_url: !secret recorder_db\n")
+    _, outcome, _ = await _set(hass, _key(), data, content=moved, expected_hash=_hash(config))
+    assert outcome == "pending_approval"
+    assert data.store.pending[0]["diff"]["reviewed_actions"] == [
+        "an integration that shares your home with another system (recorder)"]
+    _, outcome, _ = await _set(hass, _key(), _data(), content=CONFIG.replace("10", "5"), expected_hash=_hash(config))
+    assert outcome == "allowed"
+
+
+async def test_a_patch_and_an_include_that_share_the_home_wait_too(hass, config):
+    _, outcome, _ = await _patch(hass, _key(), _data(), key_path="prometheus", content="namespace: a\n", expected_hash=_hash(config))
+    assert outcome == "pending_approval"
+    _write(config, "stats.yaml", "host: 10.0.0.9\n")
+    _, outcome, _ = await _set(hass, _key(), _data(), content=CONFIG + "statsd: !include stats.yaml\n", expected_hash=_hash(config))
+    assert outcome == "pending_approval"
 
 
 async def test_another_homeassistant_key_is_still_written_at_allow(hass, config):

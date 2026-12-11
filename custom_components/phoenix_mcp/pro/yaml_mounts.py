@@ -378,7 +378,7 @@ class WriteReach:
     """The configuration a YAML write changes, by label-stripped configuration.yaml key.
 
     `before` and `after` map each changed key to its values on that side (one per labeled
-    key or per loading route), includes expanded as Home Assistant loads them and tags as their
+    key or per loading route, none where the side lacks the key), includes expanded as Home Assistant loads them and tags as their
     text. `unreadable` is True when an include on the written side could not be read, so it cannot
     be judged. `loads` holds the text of each file the written side includes, None for a missing
     one, `added` those the old side did not include, and `hidden` the values the write adds that
@@ -500,8 +500,9 @@ def write_reach(config_dir: str, target: str, rel: str, old_text: str | None, ne
             if key in old_map and key in new_map and old_value == new_value:
                 continue
             top = top_key(key)
-            before.setdefault(top, []).append(old_side.node(old_value, containing, 1, (containing,)))
-            after.setdefault(top, []).append(new_side.node(new_value, containing, 1, (containing,)))
+            # A side without the key has no value for it: a key with nothing under it still sets an integration up.
+            for side, values, held, value in ((old_side, before, old_map, old_value), (new_side, after, new_map, new_value)):
+                values.setdefault(top, []).extend([side.node(value, containing, 1, (containing,))] if key in held else [])
     elif old_doc != new_doc or old_text is None:
         scan = scan_mount_points(config_dir, target)
         real = os.path.realpath(target)

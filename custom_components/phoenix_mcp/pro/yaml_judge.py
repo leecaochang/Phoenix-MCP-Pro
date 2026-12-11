@@ -76,6 +76,15 @@ CORE_SETTINGS = frozenset({
     "unit_system", "internal_url", "external_url",
 })
 
+# Integrations that hand every entity's state to another system, or every device's control, unless a filter
+# says otherwise. Such a key names nothing a scope or guardrail check could judge, so a person reads it.
+# tests/pro/test_yaml_write.py finds them in Home Assistant.
+SHARING_KEYS = frozenset({
+    "alexa", "apache_kafka", "azure_data_explorer", "azure_event_hub", "cloud", "emulated_hue", "google_assistant",
+    "google_pubsub", "graphite", "homekit", "influxdb", "mqtt_eventstream", "mqtt_statestream", "prometheus",
+    "splunk", "statsd", "zabbix",
+})
+
 
 def hidden_values(*documents: Any) -> Counter[str]:
     """How often each value only Home Assistant can read appears in parsed YAML, by how it is written.
@@ -198,6 +207,23 @@ def changed_core_settings(before: list[Any], after: list[Any]) -> list[str]:
         return [value[name] for value in values if isinstance(value, dict) and name in value]
     return sorted(name for name in CORE_SETTINGS
                   if _canonical(settings(before, name)) != _canonical(settings(after, name)))
+
+
+def shares_home(before: Mapping[str, list[Any]], after: Mapping[str, list[Any]]) -> list[str]:
+    """The keys a write adds or changes that share the home with another system; a removed key shares nothing.
+
+    The Recorder counts when its database address changes: the whole history goes there.
+    """
+    def ordered(values: list[Any]) -> list[str]:
+        return sorted(map(_canonical, values))
+
+    def addresses(side: Mapping[str, list[Any]]) -> list[Any]:
+        return [value["db_url"] for value in side.get("recorder", []) if isinstance(value, dict) and "db_url" in value]
+
+    found = {key for key in SHARING_KEYS if after.get(key) and ordered(after[key]) != ordered(before.get(key, []))}
+    if addresses(after) and ordered(addresses(after)) != ordered(addresses(before)):
+        found.add("recorder")
+    return sorted(found)
 
 
 class Named(NamedTuple):

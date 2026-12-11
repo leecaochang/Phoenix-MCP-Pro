@@ -6,7 +6,7 @@ So the mount scan asks which configuration.yaml keys reach a file and refuses an
 provably harmless. The protected-subtree diff refuses changes to keys that define Home
 Assistant's own trust boundary, and the removal checks make a write name what it deletes.
 The write reach (write_reach) says which configuration keys a write changes, with their values
-before and after, so the authoring checks of the core's own tools can judge them.
+before and after and the files they load, so yaml_files can judge what Home Assistant would load.
 Pure functions over the filesystem and text; no hass.
 """
 
@@ -24,6 +24,7 @@ from ..yaml_includes import (
     CONFIGURATION_YAML, INCLUDE_TAGS, MAX_INCLUDE_DEPTH, TaggedValue, YamlParseError, _iter_dir_files,
     _resolve_include_path, is_secrets_file, load_tagged_lenient,
 )
+from .yaml_judge import hidden_values, judged
 
 # Configuration keys whose entries the core's authoring tools write, with the capability each
 # tool needs. A YAML write that changes one meets the same checks.
@@ -32,11 +33,13 @@ AUTHORED_KEYS: Mapping[str, str] = MappingProxyType({
     # An intent runs its action as a script does, from a voice sentence.
     "intent_script": "cap_script_write",
 })
-# A template entry that carries a trigger and an action runs that action as an automation does.
-TEMPLATE_ACTION_CAP = "cap_automation_write"
+# An action saved under any other key (a template button, a universal media player's command) runs as an
+# automation's does.
+ACTION_CAP = "cap_automation_write"
 # Keys that define a host command or a call the core holds for a person's review in any saved
-# configuration. command_line runs a host command as a sensor, switch or cover.
-REVIEWED_KEYS = REVIEWED_ACTION_DOMAINS | frozenset({"command_line"})
+# configuration. command_line runs a host command as a sensor, switch or cover, and panel_custom
+# runs its code in the browser of everyone who opens the panel.
+REVIEWED_KEYS = REVIEWED_ACTION_DOMAINS | frozenset({"command_line", "panel_custom"})
 # Files one side of a write may load through its includes before it counts as unreadable.
 _EXPAND_FILE_BUDGET = 1000
 
@@ -55,7 +58,8 @@ YAML_PROTECTED_SUBTREES: Mapping[str, frozenset[str]] = MappingProxyType({
         "trusted_proxies", "use_x_forwarded_for", "cors_allowed_origins",
         "ip_ban_enabled", "login_attempts_threshold",
     }),
-    "frontend": frozenset({"extra_module_url", "extra_js_url_es5"}),
+    # The last two replace the whole frontend, sign-in page included, with another build.
+    "frontend": frozenset({"extra_module_url", "extra_js_url_es5", "development_repo", "development_pr"}),
     # A YAML dashboard serves the file it names to every signed-in user.
     "lovelace": frozenset({"resources", "dashboards"}),
 })
@@ -128,6 +132,7 @@ def _reaches_target(
             leaves = _iter_dir_files(path) if os.path.isdir(path) else []
         for leaf in leaves:
             real = os.path.realpath(leaf)
+            reachable = reachable or real == target  # a link in an include folder loads the file it names
             if real in seen or not os.path.isfile(real):
                 continue
             seen.add(real)
@@ -171,11 +176,10 @@ def scan_mount_points(config_dir: str, target: str) -> MountScan:
         if not directives:
             continue
         is_reachable, is_opaque = _reaches_target(directives, resolved_target, config_dir, 1, set())
-        top_key = key.split(" ", 1)[0]
         if is_reachable:
-            reached.add(top_key)
+            reached.add(top_key(key))
         if is_opaque:
-            opaque.add(top_key)
+            opaque.add(top_key(key))
     return MountScan(frozenset(reached), frozenset(opaque), readable=True)
 
 
@@ -192,7 +196,7 @@ def _frontend_loads_outside_themes(config_dir: str, target: str) -> bool:
     """Whether the frontend configuration loads a file anywhere but under its ``themes`` key."""
     config_path = os.path.join(config_dir, CONFIGURATION_YAML)
     root = _load_lenient_file(config_path)
-    pending = [(config_path, value, 0) for key, value in root.items() if str(key).split(" ", 1)[0] == "frontend"]
+    pending = [(config_path, value, 0) for key, value in root.items() if top_key(key) == "frontend"]
     while pending:
         containing, node, depth = pending.pop()
         if isinstance(node, TaggedValue) and node.tag == "!include" and depth <= MAX_INCLUDE_DEPTH:
@@ -235,11 +239,30 @@ def mount_refusal(config_dir: str, target: str, rel: str) -> str | None:
     return None
 
 
+def top_key(key: Any) -> str:
+    """The integration a top-level key configures: `automation manual` is `automation`."""
+    return str(key).split(" ", 1)[0]
+
+
+def _labeled(document: dict, top: str) -> dict:
+    """The entries of a document's top level that configure `top` under a label."""
+    return {key: value for key, value in document.items() if isinstance(key, str) and key != top and top_key(key) == top}
+
+
+def _changed_tagged_keys(old: Any, new: Any) -> list[str]:
+    """Every key with a tag on its name that one side lacks or holds with another value."""
+    before, after = ({key: value for key, value in side.items() if isinstance(key, TaggedValue)}
+                     if isinstance(side, dict) else {} for side in (old, new))
+    return [str(key) for key in {**before, **after} if before.get(key, _MISSING) != after.get(key, _MISSING)]
+
+
 def protected_subtree_diff(old_text: str | None, new_text: str, *, allow_aliases: bool = True) -> list[str]:
     """Sorted dotted paths under YAML_PROTECTED_SUBTREES whose value the write adds, removes or changes.
 
     A protected key whose value is not a mapping on either side (an include) and changes counts
-    whole, since what it loads cannot be compared. Raises YamlParseError when the new text does
+    whole, since what it loads cannot be compared, and so does one written with a label. A key whose
+    name carries a tag, at the top or directly under a protected key, counts whatever it says, since
+    Home Assistant decides its name when it loads the file. Raises YamlParseError when the new text does
     not parse. Old text that does not parse counts as empty, so every protected key in the new
     text counts as changed.
     """
@@ -250,9 +273,13 @@ def protected_subtree_diff(old_text: str | None, new_text: str, *, allow_aliases
         old_doc = None
     new_map = new_doc if isinstance(new_doc, dict) else {}
     old_map = old_doc if isinstance(old_doc, dict) else {}
-    changed: list[str] = []
+    changed = _changed_tagged_keys(old_map, new_map)
     for top, children in YAML_PROTECTED_SUBTREES.items():
         new_top, old_top = new_map.get(top, _MISSING), old_map.get(top, _MISSING)
+        if _labeled(new_map, top) != _labeled(old_map, top):
+            changed.append(top)
+            continue
+        changed += _changed_tagged_keys(old_top, new_top)
         if new_top != old_top and any(side not in (_MISSING, None) and not isinstance(side, dict)
                                       for side in (new_top, old_top)):
             changed.append(top)
@@ -351,27 +378,39 @@ class WriteReach:
     """The configuration a YAML write changes, by label-stripped configuration.yaml key.
 
     `before` and `after` map each changed key to its values on that side (one per labeled
-    key or per loading route), includes expanded as Home Assistant loads them. `unreadable`
-    is True when an include on the written side could not be read, so it cannot be judged.
+    key or per loading route), includes expanded as Home Assistant loads them and tags as their
+    text. `unreadable` is True when an include on the written side could not be read, so it cannot
+    be judged. `loads` holds the text of each file the written side includes, None for a missing
+    one, `added` those the old side did not include, and `hidden` the values the write adds that
+    only Home Assistant can read (yaml_judge.hidden_values).
     """
 
     before: Mapping[str, list[Any]] = field(default_factory=dict)
     after: Mapping[str, list[Any]] = field(default_factory=dict)
     unreadable: bool = False
+    loads: Mapping[str, str | None] = field(default_factory=dict)
+    added: tuple[str, ...] = ()
+    hidden: tuple[str, ...] = ()
 
     @property
     def keys(self) -> frozenset[str]:
         return frozenset(self.before) | frozenset(self.after)
 
+    @property
+    def reviewed(self) -> list[Any]:
+        """What an approval of this write is bound to besides the written file's own text."""
+        return [sorted(self.keys), dict(self.loads)]
+
 
 class _Expansion:
-    """One side's include expansion: the file budget left and whether anything was unreadable."""
+    """One side's include expansion: the file budget left, what it loaded and whether anything was unreadable."""
 
     def __init__(self, config_dir: str) -> None:
         self.base = os.path.realpath(config_dir)
         self.config_dir = config_dir
         self.budget = _EXPAND_FILE_BUDGET
         self.unreadable = False
+        self.loaded: dict[str, str | None] = {}
 
     def file(self, path: str, depth: int, chain: tuple[str, ...]) -> Any:
         """One included file's document, expanded; None when it cannot be read (and unreadable unless missing).
@@ -384,17 +423,22 @@ class _Expansion:
         if _within(self.base, real) and self._private(real):
             self.unreadable = True
             return None
+        rel = os.path.relpath(real, self.base).replace(os.sep, "/")
         if _within(self.base, real) and not os.path.lexists(real):
+            self.loaded[rel] = None
             return None
         if (self.budget < 0 or depth > MAX_INCLUDE_DEPTH or real in chain or not _within(self.base, real)
                 or is_secrets_file(real) or not os.path.isfile(real) or links_to_secrets_yaml(real, self.base)):
             self.unreadable = True
             return None
         try:
-            document = _load_lenient_file(real)
+            with open(real, encoding="utf-8") as stream:
+                text = stream.read()
+            document = load_tagged_lenient(text)
         except (OSError, UnicodeDecodeError, YamlParseError):
             self.unreadable = True
             return None
+        self.loaded[rel] = text
         return self.node(document, real, depth, (*chain, real))
 
     def _private(self, real: str) -> bool:
@@ -421,6 +465,7 @@ class _Expansion:
             return self.file(resolved, depth + 1, chain)
         if not os.path.isdir(resolved):
             self.unreadable = self.unreadable or os.path.lexists(resolved)
+            self.loaded[os.path.relpath(resolved, self.base).replace(os.sep, "/")] = None
             return None
         leaves = [(leaf, self.file(leaf, depth + 1, chain)) for leaf in _iter_dir_files(resolved)]
         if node.tag == "!include_dir_list":
@@ -454,17 +499,20 @@ def write_reach(config_dir: str, target: str, rel: str, old_text: str | None, ne
             old_value, new_value = old_map.get(key), new_map.get(key)
             if key in old_map and key in new_map and old_value == new_value:
                 continue
-            top = str(key).split(" ", 1)[0]
+            top = top_key(key)
             before.setdefault(top, []).append(old_side.node(old_value, containing, 1, (containing,)))
             after.setdefault(top, []).append(new_side.node(new_value, containing, 1, (containing,)))
-        return WriteReach(before, after, new_side.unreadable)
-    if old_doc == new_doc and old_text is not None:
+    elif old_doc != new_doc or old_text is None:
+        scan = scan_mount_points(config_dir, target)
+        real = os.path.realpath(target)
+        old_value = old_side.node(old_doc, real, 1, (real,))
+        new_value = new_side.node(new_doc, real, 1, (real,))
+        for top in sorted(scan.keys | scan.opaque):
+            before[top] = [old_value]
+            after[top] = [new_value]
+    if not before and not after:
         return WriteReach()
-    scan = scan_mount_points(config_dir, target)
-    real = os.path.realpath(target)
-    old_value = old_side.node(old_doc, real, 1, (real,))
-    new_value = new_side.node(new_doc, real, 1, (real,))
-    for top in sorted(scan.keys | scan.opaque):
-        before[top] = [old_value]
-        after[top] = [new_value]
-    return WriteReach(before, after, new_side.unreadable)
+    hidden = hidden_values(new_doc, list(after.values())) - hidden_values(old_doc, list(before.values()))
+    return WriteReach(
+        judged(before), judged(after), new_side.unreadable, new_side.loaded,
+        tuple(sorted(new_side.loaded.keys() - old_side.loaded.keys())), tuple(sorted(hidden)))

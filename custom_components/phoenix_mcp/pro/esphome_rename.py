@@ -21,7 +21,7 @@ from homeassistant.helpers import entity_registry as er
 
 from ..access_key_store import AccessKeyRecord
 from ..capability import effective_cap, strictest_capability
-from ..catalog_text import diff_summary_fields as _summary
+from ..catalog_text import diff_summary_fields as _summary, review_fields, review_text
 from ..const import CAP_DENY, REDACTION_PLACEHOLDER_RE, RULE_ALLOW
 from ..data import PhoenixData
 from ..esphome_builder import BuilderCommandError, BuilderError, BuilderUnavailable, version_mismatch_note
@@ -184,32 +184,19 @@ def _esphome_rename_diff(
         modes = {row.entity_id: mode for row in rows if (mode := entity_rule(hass, row.entity_id)) != RULE_ALLOW}
         if modes:
             preview["guardrails"] = modes
+    warnings: list[str] = []
     actions = _esphome_action_services(hass, entry)
     prefix = new_name.replace("-", "_")
     if actions:
         # A user-defined action's service is named after the device, so every caller of one breaks.
         preview["action_services_renamed"] = [
-            f"{action['ha_service']} becomes esphome.{prefix}_{action['name']}" for action in actions]
-        preview["action_services_warning"] = (
-            "Any automation, script or scene calling one of these actions stops working until it is updated to "
-            "the new service name. The new service is registered only once this device's ESPHome config entry "
-            "reconnects, so reload that entry (or restart Home Assistant) after the flash."
-        )
-    preview["retained"] = (
-        "Entities, entity IDs, areas, history and guardrails are keyed on the device MAC, not its name, so "
-        "they survive the rename."
-    )
+            f"{action['ha_service']} > esphome.{prefix}_{action['name']}" for action in actions]
+        warnings.append(review_text("esphome.rename.actions", actions=preview["action_services_renamed"]))
     if not online:
         # The Device Builder probes the device itself, so an unavailable one may still be flashed.
-        preview["offline_note"] = (
-            "Home Assistant cannot reach this device, so the flash will probably fail. The Device Builder "
-            "judges reachability separately and may still compile and attempt an over-the-air flash. A rename "
-            "whose flash fails is reverted in full, so nothing is left half-applied."
-        )
-    preview["warning"] = (
-        "Replaces the firmware the device is running. A bad image can leave it unreachable until it is "
-        "reflashed over a cable."
-    )
+        warnings.append(review_text("esphome.rename.offline"))
+    preview.update(review_fields(warning=review_text("esphome.firmware"), warnings=warnings or None,
+                                 note=review_text("esphome.rename.kept")))
     label = device or rel
     summary = (_summary("esphome.rename.services", device=label, new_name=new_name, count=len(actions))
                if actions else _summary("esphome.rename", device=label, new_name=new_name))

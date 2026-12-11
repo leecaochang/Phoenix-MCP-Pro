@@ -19,9 +19,10 @@ Usage:
 file differs: a rebuild of the same core commit and overlay is byte-identical. It refuses
 --skip-frontend, which leaves nothing in frontend/ to compare.
 
-REF defaults to the core checkout's HEAD. The version defaults to the core manifest's; a Pro-only
-fix adds a fourth part (2.4.0.1). The core checkout defaults to ../phoenix-mcp, and its venv/ and
-node_modules/ are used for the build and the tests.
+REF defaults to the core checkout's HEAD. The version defaults to the core manifest's, and with
+--check to the one PROVENANCE.json records; a Pro-only fix adds a fourth part (2.4.0.1). The core
+checkout defaults to ../phoenix-mcp, and its venv/ and node_modules/ are used for the build and the
+tests.
 """
 
 from __future__ import annotations
@@ -143,6 +144,17 @@ def apply_overlay(tree: Path) -> None:
         shutil.copytree(source, tree / target, ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
 
 
+def recorded_version() -> str | None:
+    """The version PROVENANCE.json records for the committed build, or None without one.
+
+    A Pro-only fix has a version the core manifest does not, so a rebuild to compare with takes this one.
+    """
+    if not PROVENANCE.exists():
+        return None
+    version = json.loads(PROVENANCE.read_text(encoding="utf-8")).get("version")
+    return version if isinstance(version, str) else None
+
+
 def set_manifest(tree: Path, version: str | None) -> str:
     path = tree / PACKAGE / "manifest.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
@@ -158,6 +170,15 @@ def regenerate(tree: Path, core: Path) -> None:
     """Rewrite the generated files the edition changes, here the Tool Reference, before the panel build."""
     python = core / "venv" / "bin" / "python"
     run([str(python), "-c", "from tests.tool_reference_build import write; write()"], tree)
+
+
+def list_in_git(tree: Path) -> None:
+    """Give the assembled tree a git index, as CI's core checkout has one.
+
+    The core's tests that list the repository's files read it, and skip without one; nothing is committed.
+    """
+    run(["git", "init", "--quiet", "."], tree)
+    run(["git", "-c", "core.safecrlf=false", "add", "--all", "--", ".", ":!node_modules"], tree)
 
 
 def build_frontend(tree: Path, core: Path) -> None:
@@ -225,9 +246,10 @@ def main() -> None:
     if args.core == WORKTREE and not (args.keep or args.skip_frontend):
         fail("--core WORKTREE builds a tree for iteration only; pass --keep")
     commit = WORKTREE if args.core == WORKTREE else core_commit(core, args.core)
-    # The translated READMEs ship beside the integration, so a stale one stops the build.
+    # The translated READMEs ship beside the integration, so a stale one stops the build. An iteration
+    # tree ships nothing.
     from readme_i18n import check_all
-    if check_all(core) != 0:
+    if commit != WORKTREE and check_all(core) != 0:
         fail("a translated README is out of date; fix it, then run scripts/readme_i18n.py --all")
     with tempfile.TemporaryDirectory(prefix="phoenix-pro-") as scratch:
         tree = Path(scratch) / "tree"
@@ -237,13 +259,14 @@ def main() -> None:
         else:
             export_core(core, commit, tree)
         apply_overlay(tree)
-        version = set_manifest(tree, args.version)
+        version = set_manifest(tree, args.version or (recorded_version() if args.check else None))
         regenerate(tree, core)
         if args.skip_frontend:
             if not args.keep:
                 fail("--skip-frontend builds a tree for iteration only; pass --keep")
         else:
             build_frontend(tree, core)
+        list_in_git(tree)  # after the panel build, so the bundles it wrote are listed
         if not args.skip_tests and not args.check:
             run_tests(tree, core)
         built = provenance(commit, version, tree / PACKAGE)

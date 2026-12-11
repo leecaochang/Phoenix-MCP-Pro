@@ -518,6 +518,52 @@ async def test_a_change_to_the_packages_of_a_template_built_file_keeps_the_stric
     assert result[1] == "denied" and "devices/update_config" not in builder.commands
 
 
+_REMOTE = "\nexternal_components:\n  - source: https://example.com/x\n"
+_HIDDEN = "\ntext_sensor:\n  - platform: homeassistant\n    id: relay\n    entity_id: lock.hidden\n"
+
+
+@pytest.mark.parametrize("tool", ["add_esphome_component", "restore_esphome_version", "set_esphome_automation"])
+@pytest.mark.parametrize("added,outcome", [
+    (_REMOTE, "pending_approval"), (_HIDDEN, "denied"), ("\nsensor: !include ../secrets.yaml\n", "invalid_request"),
+    ("\nlogger:\n", "allowed"),
+])
+async def test_each_previewed_change_is_judged_by_the_file_it_leaves(hass, esphome_dir, tool, added, outcome, monkeypatch):
+    """The Builder writes the new text, so what it adds is judged on the result, whichever tool asked."""
+    hass.states.async_set("lock.hidden", "locked")
+    before = AUTO_YAML if tool == "set_esphome_automation" else DEVICE_YAML
+    _write(esphome_dir / FILE, before)
+    builder = Builder(esphome_dir, block=added, versions={FILE: {SHA_OLD: DEVICE_YAML + added, SHA_NEW: DEVICE_YAML}})
+    if tool == "set_esphome_automation":
+        # The Builder's splice also writes the added text, as a trigger's own options would.
+        render = _render
+        monkeypatch.setitem(globals(), "_render", lambda text, args, deleting: {
+            **(diff := render(text, args, deleting)), "replacement": diff["replacement"] + added.lstrip("\n")})
+    data, key = _data(), _key("allow")
+    result = await _run(tool, _ARGS[tool], key, hass, data, builder)
+    assert result[1] == outcome, _text(result[0])
+    assert (_read(esphome_dir / FILE) == before) is (outcome != "allowed")
+    if outcome == "pending_approval":
+        assert data.store.pending[0]["diff"]["reviewed_actions_key"] == [{"key": "reviewText.reviewed.outsideCode"}]
+        result = await _approve(tool, data.store.pending[0], key, hass, data, builder)
+        assert result[1] == "allowed" and "external_components" in _read(esphome_dir / FILE)
+
+
+@pytest.mark.parametrize("location,label", [
+    ({"kind": "script", "id": "blink"}, "script.blink"), ({"kind": "interval", "index": 2}, "interval[2]"),
+    ({"kind": "component_on", "component_id": "button_1", "trigger": "on_press"}, "button_1.on_press"),
+    ({"kind": "component_on", "component_id": "button_1", "trigger": "on_press", "index": 1}, "button_1.on_press[1]"),
+    ({"kind": "component_action", "component_id": "valve", "field": "open_action"}, "valve.open_action"),
+    ({"kind": "device_on", "trigger": "on_boot", "index": None}, "esphome.on_boot"),
+    ({"kind": "light_effect", "component_id": "desk", "index": 0}, "desk.effects[0]"),
+    ({"kind": "api_action", "action_name": "open_door"}, "api.actions.open_door"),
+])
+def test_an_automation_is_named_by_its_place_and_not_in_english(location, label):
+    """The name goes into a translated title, so it holds only the file's own option names."""
+    from custom_components.phoenix_mcp.pro.esphome_automation import esphome_location_label
+
+    assert esphome_location_label(location) == label
+
+
 # ---------------------------------------------------------------------------
 # set_esphome_automation and delete_esphome_automation
 # ---------------------------------------------------------------------------
@@ -535,7 +581,7 @@ async def test_a_replaced_automation_saves_with_save_true_and_the_parsed_expecte
     (approval,) = data.store.pending
     diff = approval["diff"]
     assert diff["summary_key"] == "diff.esphome_automation.set"
-    assert diff["summary_params"] == {"file": FILE, "automation": "script blink"}
+    assert diff["summary_params"] == {"file": FILE, "automation": "script.blink"}
     assert "logger.log: hello" in diff["after"] and diff["preview"]["replaces"] is True
     assert "REALAPIKEY" in diff["before"]
     _clean(result[0])

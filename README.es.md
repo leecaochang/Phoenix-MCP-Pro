@@ -6,21 +6,24 @@ Phoenix MCP Pro es [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) sin
 
 ## Qué añade Pro
 
-- Cambia configuration.yaml y los archivos YAML que incluye, por completo o una clave cada vez, y crea y reemplaza archivos de texto para tarjetas personalizadas, temas y plantillas. Cada cambio se puede restaurar desde Cambios.
+- Cambia configuration.yaml y los archivos YAML que incluye, por completo o una clave cada vez, y crea y reemplaza archivos de texto para tarjetas personalizadas, temas y plantillas. La mayoría de los cambios se pueden restaurar desde Cambios.
 - Cambia los archivos de dispositivos ESPHome mediante el Device Builder: edítalos, créalos, restáuralos, archívalos y renómbralos, añade componentes y automatizaciones, y guarda valores en el secrets.yaml de ESPHome. El valor de un secreto lo escribes tú al aprobar, nunca el agente.
 - Cambia automatizaciones, scripts y escenas en archivos que incluye configuration.yaml.
 - Cambia la ubicación de tu casa, la zona horaria, el país, la moneda, el idioma y el sistema de unidades. Cada cambio espera tu aprobación.
-- Más reparaciones de Salud para hallazgos que requieren editar YAML, como excluir del registrador una entidad que genera demasiados datos, quitar redes de confianza o mover una contraseña a secrets.yaml.
+- Más reparaciones de Salud para hallazgos que requieren editar YAML, como excluir del grabador una entidad que genera demasiados datos, quitar redes de confianza o mover una contraseña a secrets.yaml.
+- Reinstala una integración desde el Marketplace en su versión instalada, para reparar archivos que faltan o están dañados. Cada reinstalación espera tu aprobación.
 - Mantén en marcha una respuesta de Agent Chat mientras su página está oculta.
 - Captura los registros de depuración de todas las integraciones, para las claves de acceso a las que permitas leerlos.
 
 ## Instalación
 
-Pro sustituye a la edición del Marketplace; no se pueden instalar las dos a la vez. El Marketplace solo desinstala Phoenix MCP después de que elimines su integración. Al eliminar la integración se revocan tus claves de acceso y se quitan tus cuentas de proveedores de IA. Las barreras de protección, los ajustes, los registros y el historial de cambios se conservan, y Pro los recupera.
+Pro sustituye a la edición del Marketplace; no se pueden instalar las dos a la vez. El Marketplace solo desinstala Phoenix MCP después de que elimines su integración. Al eliminar la integración se revocan tus claves de acceso y se quitan tus cuentas de proveedores de IA. También se borran los ajustes de la revisión de salud, el agente de voz, Assist, las tareas de IA y el proveedor de decisiones. Las barreras de protección, los demás ajustes, los registros y el historial de cambios se conservan, y Pro los recupera.
+
+Si no has instalado la edición del Marketplace, ve directamente al paso 3.
 
 1. En Configuración > Dispositivos y servicios, elimina la integración Phoenix MCP.
 2. En el Marketplace, abre Phoenix MCP y desinstálalo.
-3. En el Marketplace, abre **Añadir desde enlace**, introduce `https://github.com/leecaochang/Phoenix-MCP-Pro` como **Enlace de GitHub** y selecciona **Añadir**. Si el Marketplace pide el tipo, elige **Integración**. Añadirlo requiere una conexión con GitHub, que Home Assistant te pide al seleccionar **Añadir**.
+3. En el Marketplace, abre **Añadir desde enlace**, introduce `https://github.com/leecaochang/Phoenix-MCP-Pro` como **Enlace de GitHub** y selecciona **Añadir**.
 4. Instala Phoenix MCP Pro y después reinicia Home Assistant.
 5. En Configuración > Dispositivos y servicios, añade Phoenix MCP. Después vuelve a añadir tus cuentas de proveedores de IA y crea una clave de acceso nueva para cada aplicación.
 
@@ -30,7 +33,7 @@ Para volver atrás, elimina la integración, desinstala Phoenix MCP Pro en el Ma
 
 ## Versiones
 
-Pro se publica junto con Phoenix MCP y lleva la misma versión.
+Pro se publica junto con Phoenix MCP y lleva la misma versión. Una corrección que solo necesita Pro añade un cuarto número, como 3.0.0.1.
 
 ## Documentación e incidencias
 

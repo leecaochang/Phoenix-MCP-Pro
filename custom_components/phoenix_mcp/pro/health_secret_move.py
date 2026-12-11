@@ -246,8 +246,9 @@ class SecretMove:
             {"path": self.rel, "content": None, "withheld": "credentials"},
             alias=self.rel, summary=version_summary_fields("patch.set", subject=", ".join(self.keys)),
         )
+        # The agent reads the result and may run on a cloud model; its finding names the file and lines, never
+        # the keys, whose names people choose.
         return {"file": self.rel, "secrets_file": SECRETS_YAML, "moved": len(self.names),
-                "names": list(self.names), "keys": list(self.keys),
                 "note": "Restart Home Assistant, or reload what uses these values, so it reads them from secrets.yaml."}
 
     async def _write(self, hass: HomeAssistant) -> None:

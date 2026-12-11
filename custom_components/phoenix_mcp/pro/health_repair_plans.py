@@ -229,7 +229,8 @@ def plan_trusted_networks_remove(hass: HomeAssistant, target: str) -> Edit:
                 summary_params={"file": mount.rel},
                 preview={"networks": shown, "sign_in_asked": True, "auth_providers_removed": not remaining,
                          "restart_required": True},
-                result={"removed_provider": target, "restart_required": True,
+                # Without the provider's ID, a name someone may have chosen.
+                result={"removed_provider": kind, "restart_required": True,
                         "note": f"{_RESTART} Devices that signed in from these networks without a password will "
                                 "be asked to sign in."},
                 version_op="remove", version_subject="homeassistant.auth_providers")
@@ -282,5 +283,6 @@ def plan_remote_code_remove(hass: HomeAssistant, target: str, own_hosts: set[str
     return Edit("remote_code_remove", target, mount.path, mount.rel, mount.text, after,
                 summary_params={"url": url, "file": mount.rel},
                 preview={"source": source, "url": url, "restart_required": True},
-                result={"removed_url": url, "source": source, "restart_required": True, "note": _RESTART},
+                # The agent reads the result and may run on a cloud model, whose finding masks a home address.
+                result={"source": source, "restart_required": True, "note": _RESTART},
                 version_op="remove", version_subject=subject or domain)

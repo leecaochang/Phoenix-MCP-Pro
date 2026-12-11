@@ -259,11 +259,28 @@ async def test_a_recovery_restore_takes_a_receipt_and_removes_a_created_file(has
     assert outcome == "allowed"
     receipt = json.loads(_text(receipt))
     assert receipt["status"] == "needs_confirmation" and receipt["diff"]["after"] is None
+    # The review names the deletion: the file did not exist at the point being restored.
+    assert receipt["diff"]["summary_key"] == "diff.restore.file.delete"
     _, outcome, _ = await _call_tool("restore_configuration", {
         "recovery_id": rid, "side": "before",
         "snapshot_digest": receipt["snapshot_digest"], "target_fingerprint": receipt["target_fingerprint"],
     }, key, hass, data)
     assert outcome == "allowed" and _read(path) is None
+
+
+@pytest.mark.parametrize("gone,summary", [(False, "diff.restore.file.delete"), (True, "diff.restore.file")])
+async def test_only_a_restore_that_deletes_is_reviewed_as_a_delete(hass, config, gone, summary):
+    data, key = _data(), _key()
+    content, _, _ = await _call(hass, key, data, path="www/clock.js", content=CARD, expected_hash="")
+    rid = json.loads(_text(content))["recovery_id"]
+    if gone:
+        os.remove(os.path.join(config, "www", "clock.js"))
+    key.edition_caps["cap_file_write"] = "confirm"
+    receipt = json.loads(_text((await _call_tool("restore_configuration", {"recovery_id": rid, "side": "before"}, key, hass, data))[0]))
+    _, outcome, _ = await _call_tool("restore_configuration", {
+        "recovery_id": rid, "side": "before", "snapshot_digest": receipt["snapshot_digest"],
+        "target_fingerprint": receipt["target_fingerprint"]}, key, hass, data)
+    assert outcome == "pending_approval" and data.store.pending[0]["diff"]["summary_key"] == summary
 
 
 async def test_a_recovery_restore_refuses_a_file_changed_since_the_receipt(hass, config):

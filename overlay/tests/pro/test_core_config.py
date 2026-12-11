@@ -173,9 +173,16 @@ async def test_invalid_values_are_refused_before_review(stored, args, fragment):
     {**STORED},
     {"latitude": STORED["latitude"], "unit_system": "metric", "update_units": True},
 ])
-async def test_nothing_to_change_is_refused(stored, args):
-    result, data = await _queued(stored, args)
-    assert result[1] == "invalid_request" and "nothing to change" in _text(result[0]) and data.store.pending == []
+async def test_a_stored_value_is_queued_like_any_other_and_refused_only_once_approved(stored, args):
+    """Refusing it before the review would confirm a guess of the home's location to an agent that may not read it."""
+    key = _key()
+    result, data = await _queued(stored, args, key)
+    other, _data_other = await _queued(stored, {**args, "location_name": "Elsewhere"}, key)
+    assert result[1] == other[1] == "pending_approval"
+    _assert_no_stored_value(_text(result[0]))
+    before = _home(stored)
+    done = await _approve(data.store.pending[0], key, stored, data)
+    assert done[1] == "invalid_request" and "nothing to change" in _text(done[0]) and _home(stored) == before
 
 
 async def test_a_core_configuration_from_yaml_is_refused(stored):

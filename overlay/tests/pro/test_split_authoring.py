@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import threading
 import textwrap
 import uuid
 from pathlib import Path
@@ -271,7 +272,7 @@ class TestEditAndDeleteFiles:
         assert yaml.safe_load(read(env, "scripts/hello.yaml")) == {"alias": "Hello 2", "sequence": []}
 
     async def test_a_leaf_linked_from_elsewhere_in_the_config_is_refused(self, hass, env):
-        """Its real file lies outside the folder, so nothing shows it is loaded for automations alone."""
+        """The file belongs to another folder, so a change made through the link would surprise its owner."""
         _admit(hass, _key())
         write(env, "configuration.yaml", "automation: !include_dir_list automations\n")
         write(env, "shared/one.yaml", "id: aaa\nalias: Shared\n")
@@ -538,22 +539,56 @@ class TestSceneSplitLayout:
         assert registry.async_get(scene_entity.entity_id) is None
 
 
-class TestWithoutTheYamlCapability:
-    """A key with the domain capability but cap_yaml_write Deny reads exactly as in the Marketplace edition."""
+class TestAbandonedWrite:
+    """A write given up at its time limit may still run in its thread, and must then leave every file alone."""
 
-    @pytest.mark.parametrize(("tool", "args", "name"), [
+    @pytest.mark.parametrize("given_up", [True, False])
+    @pytest.mark.parametrize("operation", ["rewrite", "unlink", "create"])
+    async def test_a_write_the_request_gave_up_changes_nothing(self, hass, env, operation, given_up):
+        _admit(hass, _key())
+        write(env, "configuration.yaml", "script: !include_dir_named scripts\n")
+        write(env, "scripts/hello.yaml", "alias: Hello\nsequence: []\n")
+        before = snapshot(env)
+        config = {"alias": "X", "sequence": []}
+        flag = threading.Event()
+        if given_up:
+            flag.set()
+
+        def run() -> yi.OpResult:
+            if operation == "create":
+                target = yi.DomainTarget(flavor="!include_dir_named", path=str(env / "scripts"), config_key="script")
+                return split_authoring.create_hand_written_file(target, "script", "new_one", config, str(env))
+            located = yi.LocatedEntry(ref_file=str(env / "scripts/hello.yaml"), ref_kind="whole_file", ref_text="",
+                                      start_line=-1, end_line=-1, key="hello", config={"alias": "Hello", "sequence": []})
+            if operation == "rewrite":
+                return split_authoring.rewrite_hand_written_file(located, "script", config, str(env))
+            return split_authoring.unlink_hand_written_file(located, "script", str(env))
+
+        with yi._abandonable(flag):
+            if given_up:
+                with pytest.raises(yi.WriteAbandonedError):
+                    run()
+            else:
+                assert run().ok
+        assert (snapshot(env) == before) is given_up
+
+
+class TestWithoutTheYamlCapability:
+    """A key with the domain capability but cap_yaml_write Deny changes nothing and is told which one it needs."""
+
+    @pytest.mark.parametrize(("tool", "args"), [
         ("edit_script", {"script_id": "hello", "config": {"alias": "X", "sequence": []},
-                         "expected_hash": content_hash({"alias": "Hello", "sequence": []})}, "hello.yaml"),
-        ("delete_script", {"script_id": "hello"}, "hello.yaml"),
+                         "expected_hash": content_hash({"alias": "Hello", "sequence": []})}),
+        ("delete_script", {"script_id": "hello"}),
     ])
-    async def test_edit_and_delete_are_refused(self, hass, env, tool, args, name):
+    async def test_edit_and_delete_are_refused(self, hass, env, tool, args):
         write(env, "configuration.yaml", "script: !include_dir_named scripts\n")
         write(env, "scripts/hello.yaml", "alias: Hello\nsequence: []\n")
         key = _key("deny", cap_script_write="allow")
         data, pending = _admit(hass, key)
         before = snapshot(env)
         content, outcome, _ = await _call_tool(tool, args, key, hass, data)
-        assert outcome == "denied" and _text(content) == hand_written("script", name)
+        assert outcome == "denied" and _text(content) == split_authoring.MSG_SPLIT_NO_CAPABILITY.format(domain="script")
         assert snapshot(env) == before and pending == []
 
     async def test_create_is_refused(self, hass, env):
@@ -562,7 +597,7 @@ class TestWithoutTheYamlCapability:
         key = _key("deny", cap_automation_write="allow")
         data, _ = _admit(hass, key)
         content, outcome, _ = await _call_tool("create_automation", {"config": AUTOMATION_CFG}, key, hass, data)
-        assert outcome == "denied" and _text(content) == no_route("automation")
+        assert outcome == "denied" and _text(content) == split_authoring.MSG_SPLIT_NO_CAPABILITY.format(domain="automation")
         assert list((env / "automations").iterdir()) == []
 
 

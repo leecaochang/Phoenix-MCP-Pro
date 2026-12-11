@@ -17,7 +17,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 
 from ..access_key_store import AccessKeyRecord
-from ..catalog_text import diff_summary_fields as _summary
+from ..catalog_text import diff_summary_fields as _summary, review_fields, review_text
 from ..data import PhoenixData
 from ..esphome_builder import BuilderAuthRequired, BuilderCommandError, BuilderError
 from ..esphome_constants import ESPHOME_BUILDER_REQUEST_TIMEOUT_SECONDS
@@ -98,9 +98,7 @@ def _esphome_create_diff(hass: HomeAssistant, rel: str, args: dict) -> dict:
     owner = esphome_tools._esphome_device_for_file(hass, rel)
     preview: dict[str, Any] = {
         "file": rel, **payload,
-        "generated_by": "the Device Builder's wizard",
-        "credentials": "a new API encryption key is generated; Wi-Fi is taken from the ESPHome secrets.yaml",
-        "flashes_device": False,
+        "flashes_device": False, **review_fields(note=review_text("esphome.create")),
     }
     if owner is not None:
         # A file named after an adopted device is that device's file: its next install would flash it.

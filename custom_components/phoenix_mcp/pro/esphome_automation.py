@@ -13,12 +13,12 @@ that YAML with its own read as data and never relays it. A write is kept in Chan
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from typing import Any
 
 from homeassistant.core import HomeAssistant
 
 from ..access_key_store import AccessKeyRecord
+from ..approvals import DiffSource
 from ..catalog_text import diff_summary_fields as _summary
 from ..data import PhoenixData
 from ..esphome_builder import BuilderAuthRequired, BuilderCommandError, BuilderError
@@ -38,12 +38,14 @@ from .esphome_draft import (
     ESPHOME_BUILDER_TOO_OLD, esphome_too_old_refusal,
     ESPHOME_AUTOMATION_MAX_CHARS, ESPHOME_IDENTIFIER_RE, EsphomeDraftChecked, EsphomeDraftRead,
     esphome_after_in_scope, esphome_builder_dry_run, esphome_builder_refused, esphome_draft_check,
-    esphome_draft_read, esphome_effect_uncertain, esphome_json_refusal, esphome_read_now, esphome_same_text,
+    esphome_draft_read, esphome_effect_uncertain, esphome_json_refusal, esphome_reach_refusal, esphome_read_now,
+    esphome_same_text,
 )
 from .esphome_write import (
     _ESPHOME_NO_BUILDER, _ESPHOME_REFUSED_CODES, _ESPHOME_WRITE_NOTE, RESOURCE_TYPE, _esphome_owner_preview,
     _esphome_refused, esphome_read_back, esphome_write_denied,
 )
+from .review_reasons import noting_reasons
 from .tool_defs import CAP_ESPHOME_WRITE, DELETE_ESPHOME_AUTOMATION, SET_ESPHOME_AUTOMATION
 
 Result = tuple[dict, str, str]
@@ -88,17 +90,20 @@ def esphome_location_wire(location: dict) -> dict:
 
 
 def esphome_location_label(location: dict) -> str:
-    """A short name for the automation at a location, for the approval summary."""
+    """The automation's place in the device file, in its own option names, for the approval summary.
+
+    A path such as button_1.on_press or interval[2], never words, since the summary around it is translated.
+    """
     kind, index = location["kind"], location.get("index")
-    suffix = f" #{index}" if isinstance(index, int) and kind in ("component_on", "device_on") else ""
+    suffix = f"[{index}]" if isinstance(index, int) else ""
     return {
-        "script": lambda: f"script {location['id']}",
-        "interval": lambda: f"interval #{location['index']}",
-        "component_on": lambda: f"{location['trigger']} of {location['component_id']}{suffix}",
-        "component_action": lambda: f"{location['field']} of {location['component_id']}",
-        "device_on": lambda: f"{location['trigger']}{suffix}",
-        "light_effect": lambda: f"effect #{location['index']} of {location['component_id']}",
-        "api_action": lambda: f"action {location['action_name']}",
+        "script": lambda: f"script.{location['id']}",
+        "interval": lambda: f"interval{suffix}",
+        "component_on": lambda: f"{location['component_id']}.{location['trigger']}{suffix}",
+        "component_action": lambda: f"{location['component_id']}.{location['field']}",
+        "device_on": lambda: f"esphome.{location['trigger']}{suffix}",
+        "light_effect": lambda: f"{location['component_id']}.effects{suffix}",
+        "api_action": lambda: f"api.actions.{location['action_name']}",
     }[kind]()
 
 
@@ -194,13 +199,14 @@ def esphome_drop_emptied(before: str, after: str) -> str:
 class EsphomeAutomationPlan:
     """What a reviewed automation change will send and leave: the read, the checked result, `expected`.
 
-    ``whole_file`` marks a delete that also drops the section it emptied: the Builder's own delete
+    ``reasons`` say why a person reviews the change whatever the capability allows. ``whole_file`` marks a delete that also drops the section it emptied: the Builder's own delete
     would leave that section empty, so the file is saved whole, guarded by the text Phoenix read.
     """
 
     def __init__(self, path: str, rel: str, read: EsphomeDraftRead, checked: EsphomeDraftChecked,
-                 expected: str | None, whole_file: bool = False) -> None:
+                 expected: str | None, reasons: list[str], whole_file: bool = False) -> None:
         self.path, self.rel, self.read, self.checked, self.expected = path, rel, read, checked, expected
+        self.reasons = reasons
         self.whole_file = whole_file
 
 
@@ -255,7 +261,10 @@ async def esphome_automation_preview(
         return _esphome_refused(checked, rel)
     if not await esphome_after_in_scope(hass, access_key, rel, read.before, after, checked.declared):
         return _tool_error(_ESPHOME_NOT_FOUND), "denied", f"esphome:{rel}"
-    return EsphomeAutomationPlan(path, rel, read, checked, expected, whole_file=after != spliced)
+    refusal, reasons = esphome_reach_refusal(hass, access_key, rel, checked.judged)
+    if refusal is not None:
+        return refusal
+    return EsphomeAutomationPlan(path, rel, read, checked, expected, reasons, whole_file=after != spliced)
 
 
 async def _esphome_automation_refusal(
@@ -297,10 +306,11 @@ def _esphome_automation_diff(hass: HomeAssistant, plan: EsphomeAutomationPlan, l
 
 
 class EsphomeAutomationRequest:
-    """A previewed automation change ready for the gate: the bound arguments and its approval diff."""
+    """A previewed automation change ready for the gate: the bound arguments, its approval diff and whether
+    a person reviews it whatever the capability allows."""
 
-    def __init__(self, args: dict, diff: Callable[[], dict]) -> None:
-        self.args, self.diff = args, diff
+    def __init__(self, args: dict, diff: DiffSource, review: bool) -> None:
+        self.args, self.diff, self.review = args, diff, review
 
 
 async def esphome_automation_request(
@@ -323,7 +333,8 @@ async def esphome_automation_request(
     location = esphome_location_wire(args["location"])
     key = "esphome_automation.delete" if deleting else "esphome_automation.set"
     return EsphomeAutomationRequest(_bind_reviewed(args, [plan.read.before, plan.checked.after]),
-                                    lambda: _esphome_automation_diff(hass, plan, location, key))
+                                    noting_reasons(lambda: _esphome_automation_diff(hass, plan, location, key),
+                                                   plan.reasons), bool(plan.reasons))
 
 
 async def _esphome_automation_execute(
@@ -406,7 +417,7 @@ async def _tool_set_esphome_automation(
     if not isinstance(request, EsphomeAutomationRequest):
         return request
     blocked = await _gate(CAP_ESPHOME_WRITE, access_key, hass, data, tool_name=tool, args=request.args,
-                          request_id=request_id, client_ip=client_ip, diff=request.diff)
+                          request_id=request_id, client_ip=client_ip, diff=request.diff, review=request.review)
     if blocked is not None:
         return blocked
     return await _execute_set_esphome_automation(request.args, access_key, hass, data)
@@ -430,7 +441,7 @@ async def _tool_delete_esphome_automation(
     if not isinstance(request, EsphomeAutomationRequest):
         return request
     blocked = await _gate(CAP_ESPHOME_WRITE, access_key, hass, data, tool_name=tool, args=request.args,
-                          request_id=request_id, client_ip=client_ip, diff=request.diff)
+                          request_id=request_id, client_ip=client_ip, diff=request.diff, review=request.review)
     if blocked is not None:
         return blocked
     return await _execute_delete_esphome_automation(request.args, access_key, hass, data)

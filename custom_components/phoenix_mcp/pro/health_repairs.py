@@ -20,6 +20,7 @@ it reads only once and then ignores.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+import contextlib
 from dataclasses import dataclass
 import logging
 from typing import Any
@@ -36,7 +37,8 @@ from ..health.findings import Finding
 from ..health.fixes import security_fix
 from ..health.frontend_code import OBJECT_KIND as FRONTEND_CODE, PROBLEM as REMOTE_CODE
 from ..health.frontend_code import _module_urls, _own_hosts, _panel_urls, remote_address
-from ..request_authority import AuthorityChangedError, check_request_authority
+from ..request_authority import AuthorityChangedError, check_request_authority, request_authority
+from ..rules_gate import fire_rule_blocked_event
 from ..tool_common import _tool_refused_before_write
 from ..ws_dispatch import async_lovelace_resources
 from .health_repair_plans import (
@@ -46,7 +48,7 @@ from .health_repair_plans import (
 from .health_core_settings import ACTION_FIELDS, ISSUE_ACTIONS, can_change_core, plan_core_setting, proposed
 from .health_repair_yaml import RepairRefused
 from .health_secret_move import plan_secret_move
-from .integration_reinstall import Reinstall, ReinstallRefused, guardrail_refusal, plan_reinstall
+from .integration_reinstall import Reinstall, ReinstallRefused, guardrail_blocked, guardrail_refusal, plan_reinstall
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -164,10 +166,23 @@ class _HealthReinstall:
         return done
 
 
+def _report_held(hass: HomeAssistant, domain: str) -> None:
+    """Tell the owner's automations that a guardrail refused a requested reinstall.
+
+    A scan that only checks whether to offer the fix has a finding and reports nothing.
+    """
+    if (authority := request_authority.get()) is None:
+        return
+    with contextlib.suppress(AuthorityChangedError):  # the request is refused either way
+        fire_rule_blocked_event(hass, authority.current_access_key(), guardrail_blocked(hass, domain))
+
+
 async def _reinstall(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
     # The owner's guardrails bind a Health fix as they bind every agent: checked when the fix is offered and
     # again before the approved run, so a guardrail set while it waited still refuses it.
     if (refusal := guardrail_refusal(hass, target)) is not None:
+        if finding is None:
+            _report_held(hass, target)
         raise RepairRefused(refusal)
     # The finding no longer holds once every entry of the integration runs again, as after a reinstall and restart.
     entries = [entry for entry in hass.config_entries.async_entries(target) if entry.source != SOURCE_IGNORE]

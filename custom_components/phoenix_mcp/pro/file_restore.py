@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant
 from ..access_key_store import AccessKeyRecord
 from ..capability import effective_cap
 from ..catalog_text import diff_summary_fields as _summary
-from ..config_recovery import ConfigurationRecoveryError
+from ..config_recovery import ConfigurationRecoveryError, restore_deletes
 from ..const import CAP_DENY
 from ..data import PhoenixData
 from ..edition_types import RecoveryAdapter
@@ -60,12 +60,14 @@ async def request_restore(
     if refusal is not None:
         return refusal
     try:
-        digest, fingerprint = content_hash(snapshot), content_hash(file_snapshot(rel, current))
+        live = file_snapshot(rel, current)
+        digest, fingerprint = content_hash(snapshot), content_hash(live)
     except ConfigurationRecoveryError as exc:
         return _tool_error(str(exc)), "invalid_request", _TOOL
 
     def diff() -> dict:
-        return {"kind": "yaml_diff", **_summary("restore.file", label=rel),
+        return {"kind": "yaml_diff",
+                **_summary("restore.file.delete" if restore_deletes(snapshot, live) else "restore.file", label=rel),
                 "target": {"type": "file", "id": rel, "label": rel},
                 "before": current, "after": snapshot.get("content")}
 

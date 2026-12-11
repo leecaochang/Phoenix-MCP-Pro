@@ -22,7 +22,7 @@ from homeassistant.helpers import entity_registry as er
 
 from ..access_key_store import AccessKeyRecord
 from ..capability import effective_cap
-from ..catalog_text import diff_summary_fields as _summary
+from ..catalog_text import diff_summary_fields as _summary, review_fields, review_text
 from ..const import CAP_DENY, MAX_FILE_BYTES
 from ..data import PhoenixData
 from ..esphome_builder import BuilderAuthRequired, BuilderCommandError, BuilderError
@@ -39,8 +39,10 @@ from ..tool_contracts import handler_arguments
 from ..tools import esphome as esphome_tools
 from ..tools.esphome import _ESPHOME_BUILDER_ABSENT, _ESPHOME_NOT_FOUND, _ESPHOME_PATH_REFUSED
 from ..yaml_includes import YamlParseError
-from .esphome_draft import esphome_after_in_scope
+from .esphome_draft import esphome_after_in_scope, esphome_judged, esphome_reach_refusal
+from .esphome_judge import EsphomeJudged
 from .esphome_splice import EsphomeWriteRefused, esphome_shown_file, esphome_splice_text
+from .review_reasons import noting_reasons
 from .tool_defs import CAP_ESPHOME_WRITE, DELETE_ESPHOME_YAML, SET_ESPHOME_YAML
 
 _LOGGER = logging.getLogger(__name__)
@@ -79,7 +81,8 @@ class EsphomePrepared(NamedTuple):
 
     `refusal` says why the content cannot be written over this file; it is reported after the
     hash, so a file changed since the agent read it is reported as that. `declared` is what the
-    text to write states about its device, None when it states nothing a file can be matched by.
+    text to write states about its device, None when it states nothing a file can be matched by, and
+    `judged` what it reaches past the device file, empty for an administrator's restore.
     """
 
     before: str
@@ -89,6 +92,7 @@ class EsphomePrepared(NamedTuple):
     masked_after: str | None
     refusal: str | None = None
     declared: DeclaredDevice | None = None
+    judged: EsphomeJudged = EsphomeJudged()
 
 
 def esphome_write_denied(access_key: AccessKeyRecord) -> bool:
@@ -142,9 +146,10 @@ def esphome_read_device_file(
     try:
         masked_after = redact_esphome_text(final, secret_values, packages)[0]
         declared = declared_device(final)
+        judged = EsphomeJudged() if restoring else esphome_judged(hass, rel, before, final)
     except (YamlParseError, RecursionError):
         return esphome_refused_read("The content does not parse once the masked values are restored.")
-    return EsphomePrepared(before, shown_hash, final, masked_before, masked_after, declared=declared)
+    return EsphomePrepared(before, shown_hash, final, masked_before, masked_after, declared=declared, judged=judged)
 
 
 def esphome_read_back(hass: HomeAssistant, path: str, rel: str, view: Any) -> tuple[str | None, str | None]:
@@ -272,10 +277,14 @@ async def _tool_set_esphome_yaml(
         return stale
     if prepared.refusal is not None:
         return _esphome_refused(prepared.refusal, rel)
+    refusal, reasons = esphome_reach_refusal(hass, access_key, rel, prepared.judged)
+    if refusal is not None:
+        return refusal
     args = _bind_reviewed(args, prepared.before)
     blocked = await _gate(
         CAP_ESPHOME_WRITE, access_key, hass, data, tool_name=tool, args=args,
-        request_id=request_id, client_ip=client_ip, diff=lambda: _esphome_set_diff(hass, rel, prepared),
+        request_id=request_id, client_ip=client_ip, review=bool(reasons),
+        diff=noting_reasons(lambda: _esphome_set_diff(hass, rel, prepared), reasons),
     )
     if blocked is not None:
         return blocked
@@ -308,6 +317,9 @@ async def _execute_set_esphome_yaml(
         return stale
     if prepared.refusal is not None or prepared.final is None:
         return _esphome_refused(prepared.refusal or "Nothing to write.", rel)
+    refusal, _reasons = esphome_reach_refusal(hass, access_key, rel, prepared.judged)
+    if refusal is not None:
+        return refusal
     final = prepared.final
     check_request_authority()
     try:
@@ -383,11 +395,7 @@ def _esphome_archive_diff(hass: HomeAssistant, rel: str, prepared: EsphomePrepar
         "preview": {
             "file": rel, "device": device, "entities": entities,
             "device_still_running": bool(entities),
-            "warning": (
-                "Moves the device file to the Device Builder's archive and discards its build files. The device "
-                "keeps running its current firmware and keeps its Home Assistant entities; nothing is unadopted. "
-                "Unarchive in the Device Builder brings the file back."
-            ),
+            **review_fields(warning=review_text("esphome.archive")),
         },
     }
 

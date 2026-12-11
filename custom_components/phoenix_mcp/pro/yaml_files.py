@@ -2,9 +2,10 @@
 
 A write target passes get_yaml_config's read jail and, unless it is configuration.yaml, the mount
 scan (yaml_mounts). The protected-subtree diff, the removal declarations, expected_hash and the
-binding to the reviewed content run before any approval and again in the executor. A write that
-changes automations, scripts, scenes or host commands also meets the checks of the core's own
-authoring tools (authoring_checks). Every write is a configuration recovery transaction
+binding to the reviewed content, the files it loads included, run before any approval and again in
+the executor. authoring_checks judges the configuration Home Assistant would load after the write:
+what it adds meets the checks of the core's own authoring and helper tools, whatever key or form
+holds it, and what cannot be read is refused or sent to a person. Every write is a configuration recovery transaction
 (files.apply_file) and is kept in Changes as yaml_config.
 """
 
@@ -17,11 +18,14 @@ import os
 from collections.abc import Mapping
 from typing import Any
 
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util.file import write_utf8_file_atomic
 
 from ..access_key_store import AccessKeyRecord
 from ..authoring_validation import async_template_refusal
+from ..automation_refs import build_expand_target
 from ..capability import effective_cap, reviewed_actions, strictest_capability
 from ..catalog_text import diff_summary_fields as _summary
 from ..catalog_text import version_summary_fields
@@ -29,13 +33,16 @@ from ..config_recovery import ConfigurationRecoveryError
 from ..const import CAP_DENY, MAX_FILE_BYTES, REDACTION_PLACEHOLDER_RE, REDACTION_SENTINEL
 from ..data import PhoenixData
 from ..esphome_yaml import mask_yaml_text
+from ..policy_engine import Permission, group_member_denied, resolve
+from ..redaction import entity_domains, entity_exists
 from ..request_authority import write_boundary
-from ..rules_gate import authored_guardrails, item_guardrail
+from ..rules_gate import (
+    authored_guardrails, evaluate_service_call, fire_rule_blocked_event, item_guardrail, report_refused_entities,
+)
 from ..stored_steps import stored_item_entity
 from ..tool_common import (
-    _CAP_FORBIDDEN_MESSAGE, _bind_reviewed, _gate, _noting_reviewed_actions, _record_version, _restore_ctx,
-    _reviewed_conflict, _tool_error, _tool_refused_before_write, _tool_success, _truncate,
-    _version_content_payload, redaction_sentinel_path,
+    _CAP_FORBIDDEN_MESSAGE, _bind_reviewed, _gate, _record_version, _restore_ctx, _reviewed_conflict, _tool_error,
+    _tool_refused_before_write, _tool_success, _truncate, _version_content_payload, redaction_sentinel_path,
 )
 from ..tool_contracts import handler_arguments
 from ..tool_input import nested_argument_error, str_list_arg
@@ -45,8 +52,10 @@ from ..yaml_includes import CONFIGURATION_YAML, YAML_READ_ERRORS, YamlParseError
 from . import yaml_patch
 from .files import _read, apply_file, file_snapshot, keeping_permissions
 from .tool_defs import CAP_YAML_WRITE, PATCH_YAML_CONFIG, SET_YAML_CONFIG
+from .review_reasons import core_settings_reason, noting_reasons
+from .yaml_judge import changed_core_settings, changed_parts, named_in, runs_actions, scene_configs, trusted_customizations
 from .yaml_mounts import (
-    AUTHORED_KEYS, REVIEWED_KEYS, TEMPLATE_ACTION_CAP, WriteReach, declared_entry_removals, mount_refusal, patch_declared_removals,
+    ACTION_CAP, AUTHORED_KEYS, REVIEWED_KEYS, WriteReach, declared_entry_removals, mount_refusal, patch_declared_removals,
     protected_refusal, removal_refusal, removed_list_entries, removed_top_level_keys, write_reach,
 )
 
@@ -153,6 +162,12 @@ def _as_written(text: str | None) -> str | None:
     return None if text is None else _truncate(text)
 
 
+def _with_loads(text: str | None, reach: WriteReach) -> str | None:
+    """The new side of a diff, followed by each file the write makes Home Assistant load that it did not before."""
+    loads = [f"# !include {rel}\n{reach.loads[rel] or ''}" for rel in reach.added]
+    return _as_written("\n".join([text or "", *loads])) if loads else _as_written(text)
+
+
 def _masked(text: str | None) -> str | None:
     """A diff side with credentials masked, for a reply the agent reads; one that cannot be masked is hidden whole."""
     if text is None:
@@ -176,23 +191,45 @@ _UNREADABLE_REACH = (
     "directory, a secrets file, unreadable, or included too deeply), so the checks the automation, script and "
     "scene tools apply cannot judge it." + _NOT_OVERRIDABLE
 )
+_HIDDEN_VALUES = (
+    "Refused: this change adds {values}, which Home Assistant decides only when it loads the file, so Phoenix MCP "
+    "cannot check what it configures. Write the key or value itself; !secret may hold a value." + _NOT_OVERRIDABLE
+)
+_CUSTOMIZED = (
+    "Refused: this change customizes an attribute that says which entities a group or stored item holds (entity_id, "
+    "group_entities, id, restored or supported_features), or uses a customize section Phoenix MCP cannot read. Other "
+    "attributes, such as friendly_name and icon, can be customized." + _NOT_OVERRIDABLE
+)
+_NAMES_OUT_OF_SCOPE = (
+    "This change names entities that do not exist or are outside this access key's write scope: {names}. What YAML "
+    "configuration makes can publish and drive the entities it names, so it may name only ones this access key could "
+    "already control. An entity this same change defines can be named once it exists."
+)
+_NAMES_SHOWN = 20
+# Entity domains besides the platform ones, so a name in them is judged whether or not the home has such an entity.
+_ENTITY_DOMAINS = frozenset(Platform) | {
+    "alert", "automation", "counter", "group", "input_boolean", "input_button", "input_datetime", "input_number",
+    "input_select", "input_text", "person", "plant", "proximity", "schedule", "scene", "script", "sun", "timer", "zone",
+}
+# An automation, script or intent script answers to the checks on its steps, as the core's authoring tools apply them.
+_JUDGED_BY_STEPS = frozenset({"automation", "script", "intent_script"})
 _SCENE_OUT_OF_SCOPE = "This change replaces or removes a scene that controls entities outside your write scope."
 
 
-def _scenes(values: list[Any]) -> list[dict]:
-    """Every scene configuration in a key's values: a list of scenes, or one scene per included file."""
-    return [item for value in values for item in (value if isinstance(value, list) else [value])
-            if isinstance(item, dict)]
-
-
-def _template_actions(values: list[Any]) -> list[dict]:
-    """The template entries that run an action: a list of entries, or one entry per included file."""
-    return [item for value in values for item in (value if isinstance(value, list) else [value])
-            if isinstance(item, dict) and ("action" in item or "actions" in item)]
+def _read_reach(config_dir: str, target: str, rel: str, before: str | None, after: str) -> WriteReach:
+    try:
+        return write_reach(config_dir, target, rel, before, after)
+    except RecursionError:  # includes nested past what can be walked
+        return WriteReach(unreadable=True)
 
 
 async def _reach(hass: HomeAssistant, target: str, rel: str, before: str | None, after: str) -> WriteReach:
-    return await hass.async_add_executor_job(write_reach, hass.config.config_dir, target, rel, before, after)
+    return await hass.async_add_executor_job(_read_reach, hass.config.config_dir, target, rel, before, after)
+
+
+def _reviewed(text: str | None, reach: WriteReach) -> list[Any]:
+    """What an approval of a YAML write is bound to: the file as reviewed, the keys it lands under and what it loads."""
+    return [text, *reach.reviewed]
 
 
 def _reach_refusal(
@@ -204,29 +241,98 @@ def _reach_refusal(
     cap_physical_control; a scene it replaces or removes must not control an entity outside the
     key's write scope.
     """
-    if reach.unreadable:
-        return _refused(_UNREADABLE_REACH, tool), []
     caps = [AUTHORED_KEYS[key] for key in sorted(reach.keys & AUTHORED_KEYS.keys())]
-    if _template_actions(reach.after.get("template", [])) != _template_actions(reach.before.get("template", [])):
-        caps.append(TEMPLATE_ACTION_CAP)
+    if any(runs_actions(key, part) for key in reach.keys - AUTHORED_KEYS.keys()
+           for side in changed_parts(reach.before.get(key, []), reach.after.get(key, [])) for part in side):
+        caps.append(ACTION_CAP)
     if "scene" in reach.keys:
-        before, after = _scenes(reach.before.get("scene", [])), _scenes(reach.after.get("scene", []))
+        before, after = scene_configs(reach.before.get("scene", [])), scene_configs(reach.after.get("scene", []))
         for scene in (scene for scene in after if scene not in before):
             if bad := _unwritable_scene_members(scene, access_key, hass):
+                report_refused_entities(hass, access_key, bad)
                 message = "Scene references entities this access key cannot write: " + ", ".join(bad)
                 return (_tool_error(message), "denied", tool), []
             caps.append(_scene_gate_capability(scene, access_key, hass))
-        if any(_unowned_scene_members(scene, access_key, hass) for scene in before if scene not in after):
+        if unowned := [member for scene in before if scene not in after
+                       for member in _unowned_scene_members(scene, access_key, hass)]:
+            report_refused_entities(hass, access_key, unowned)
             return (_tool_error(_SCENE_OUT_OF_SCOPE), "denied", tool), []
     if any(effective_cap(access_key, cap) == CAP_DENY for cap in caps):
         return (_tool_error(_CAP_FORBIDDEN_MESSAGE), "denied", tool), []
     return None, caps
 
 
+def _content_refusals(reach: WriteReach, tool: str) -> Refusal | None:
+    """Refuse a write that cannot be read whole, hides a value, or customizes what the checks trust."""
+    if reach.unreadable:
+        return _refused(_UNREADABLE_REACH, tool)
+    if reach.hidden:
+        shown = ", ".join(_truncate(value, 80) for value in reach.hidden[:_NAMES_SHOWN])
+        return _refused(_HIDDEN_VALUES.format(values=shown), tool)
+    if trusted_customizations(reach.after.get("homeassistant", [])) - trusted_customizations(
+            reach.before.get("homeassistant", [])):
+        return _refused(_CUSTOMIZED, tool)
+    return None
+
+
+def _is_entity(hass: HomeAssistant, name: str, domains: frozenset[str]) -> bool:
+    """Whether a dotted word or registry ID names an entity: one the home has, or could have and is no action."""
+    if entity_exists(hass, name) or er.async_get(hass).async_get(name) is not None:
+        return True
+    domain, _, rest = name.partition(".")
+    return domain in domains and bool(rest) and not hass.services.has_service(domain, rest)
+
+
+def _named_entities(
+    reach: WriteReach, access_key: AccessKeyRecord, hass: HomeAssistant, tool: str,
+) -> tuple[Refusal | None, list[str]]:
+    """(refusal, what sends the write to a person) for the entities the write newly names.
+
+    As create_helper judges a helper's settings: each must be writable, templates included, since the
+    configuration can publish or drive it. One a guardrail holds sends the write to a person, and so does
+    a template, pattern, query or secret that does not say which entities it means.
+    """
+    domains = _ENTITY_DOMAINS | entity_domains(hass)
+    expand = build_expand_target(hass, strict=True)
+    denied: set[str] = set()
+    unseen: set[str] = set()  # what a refused selector reaches, for the owner's event alone
+    driven: set[str] = set()
+    held: set[str] = set()
+    for key in reach.keys - _JUDGED_BY_STEPS:
+        old_parts, new_parts = changed_parts(reach.before.get(key, []), reach.after.get(key, []))
+        old, new = named_in(key, old_parts), named_in(key, new_parts)
+        held |= {reason for reason, _content in new.unknown - old.unknown}
+        used = {name for _field, name in new.used - old.used if _is_entity(hass, name, domains)}
+        read = {name for _field, name in new.read - old.read}
+        denied |= {name for name in used | read if resolve(name, access_key, hass) != Permission.WRITE}
+        driven |= used
+        for kind, ref in new.selected - old.selected:
+            members = expand(kind, ref)
+            if any(resolve(member, access_key, hass) != Permission.WRITE for member in members):
+                denied.add(f"{kind} {ref}")  # its entities may be ones the key cannot see
+                unseen.update(members)
+            else:
+                driven.update(members)
+    denied |= {name for name in driven - denied if group_member_denied(name, access_key, hass)}
+    if denied:
+        report_refused_entities(hass, access_key, sorted(denied | unseen))
+        names = sorted(denied)
+        more = f" and {len(names) - _NAMES_SHOWN} more" if len(names) > _NAMES_SHOWN else ""
+        return (_tool_error(_NAMES_OUT_OF_SCOPE.format(names=", ".join(names[:_NAMES_SHOWN]) + more)), "denied", tool), []
+    verdict = evaluate_service_call(hass, access_key, sorted(driven))
+    if verdict.blocked:
+        fire_rule_blocked_event(hass, access_key, verdict.blocked)
+        reasons = " ".join(dict.fromkeys(reason for _entity, _rule, reason in verdict.blocked))
+        return (_tool_error(f"This change uses entities the owner's guardrails do not allow. {reasons}"), "denied", tool), []
+    return None, sorted(held) + verdict.confirm
+
+
 def _items(values: list[Any], key: str) -> list[tuple[str, Any]]:
     """(ID, configuration) of each automation, script or scene a key holds; one without an ID has an empty one."""
     if key == "script":
         return [(str(name), config) for value in values if isinstance(value, dict) for name, config in value.items()]
+    if key == "scene":
+        return [(str(scene.get("id") or ""), scene) for scene in scene_configs(values)]
     return [(str(item.get("id") or ""), item) for value in values
             for item in (value if isinstance(value, list) else [value]) if isinstance(item, dict)]
 
@@ -271,11 +377,17 @@ async def authoring_checks(
     """(refusal, capability that gates the write, what sends it to a person) for a YAML write.
 
     The authoring tools' capability and scope checks, their template check for automations and
-    scripts, and a person's review for a reviewed action the write adds or a host-command key it
-    sets, whatever the capability's mode. The executor runs them again, so a guardrail set while the
-    approval waited still refuses the write.
+    scripts, the helper tools' check on every entity other configuration names, and a person's review
+    for a reviewed action the write adds, a key that runs code, a core setting it changes, or entities
+    it does not name, whatever the capability's mode. The executor runs them again, so a guardrail set while the approval waited
+    still refuses the write.
     """
+    if refusal := _content_refusals(reach, tool):
+        return refusal, CAP_YAML_WRITE, []
     refusal, caps = _reach_refusal(reach, access_key, hass, tool)
+    if refusal is not None:
+        return refusal, CAP_YAML_WRITE, []
+    refusal, named = _named_entities(reach, access_key, hass, tool)
     if refusal is not None:
         return refusal, CAP_YAML_WRITE, []
     for key in ("automation", "script"):
@@ -290,9 +402,11 @@ async def authoring_checks(
     message, own = _changed_item_guardrails(reach, access_key, hass)
     if message:
         return (_tool_error(message), "denied", tool), CAP_YAML_WRITE, []
-    actions = sorted({*reviewed_actions(dict(reach.after)) - reviewed_actions(dict(reach.before)), *held, *own})
+    actions = sorted({*reviewed_actions(dict(reach.after)) - reviewed_actions(dict(reach.before)), *held, *own, *named})
     actions += sorted(key for key in reach.keys & REVIEWED_KEYS
                       if any(value not in (None, {}, []) for value in reach.after.get(key, [])))
+    if settings := changed_core_settings(reach.before.get("homeassistant", []), reach.after.get("homeassistant", [])):
+        actions.append(core_settings_reason(settings))
     return None, strictest_capability(access_key, CAP_YAML_WRITE, *caps) or CAP_YAML_WRITE, actions
 
 
@@ -324,7 +438,7 @@ def _set_checks(current: str | None, args: dict, *, restoring: bool) -> str | No
                            declared_entry_removals(args.get("remove_entries")))
 
 
-def _set_diff(rel: str, current: str | None, content: str) -> dict:
+def _set_diff(rel: str, current: str | None, content: str, reach: WriteReach) -> dict:
     """The approval diff of a whole-file write; the summary names what it actually removes."""
     removing = removed_top_level_keys(current, content, [])
     dropped = removed_list_entries(current, content)
@@ -339,7 +453,7 @@ def _set_diff(rel: str, current: str | None, content: str) -> dict:
     return {
         "kind": "yaml_diff", **summary,
         "target": {"type": "file", "id": rel, "label": rel},
-        "before": _as_written(current), "after": _as_written(content),
+        "before": _as_written(current), "after": _with_loads(content, reach),
         "preview": {"path": rel, "bytes": len(content.encode("utf-8")), "created": current is None},
     }
 
@@ -370,15 +484,15 @@ async def _tool_set_yaml_config(
     refusal, gate_cap, actions = await authoring_checks(reach, access_key, hass, data, tool)
     if refusal is not None:
         return refusal
-    args = _bind_reviewed(args, current)
+    args = _bind_reviewed(args, _reviewed(current, reach))
     content: str = args["content"]
 
     async def diff() -> dict:
-        return await hass.async_add_executor_job(_set_diff, rel, current, content)
+        return await hass.async_add_executor_job(_set_diff, rel, current, content, reach)
 
     blocked = await _gate(gate_cap, access_key, hass, data, tool_name=tool, args=args,
                           request_id=request_id, client_ip=client_ip,
-                          diff=_noting_reviewed_actions(diff, actions), review=bool(actions))
+                          diff=noting_reasons(diff, actions), review=bool(actions))
     if blocked is not None:
         return blocked
     return await _execute_set_yaml_config(args, access_key, hass, data)
@@ -388,7 +502,7 @@ async def _tool_set_yaml_config(
 async def _execute_set_yaml_config(
     args: dict, access_key: AccessKeyRecord, hass: HomeAssistant, data: PhoenixData,
 ) -> tuple[dict, str, str]:
-    """Recheck placement, content, authoring scope and the reviewed file, write in a recovery transaction, keep the version.
+    """Recheck placement, content, authoring scope and what was reviewed, write in a recovery transaction, keep the version.
 
     Under an administrator's restore, expected_hash, the removal declarations, the authoring
     checks and the placeholder refusal do not apply; placement and protected keys still do.
@@ -403,12 +517,13 @@ async def _execute_set_yaml_config(
     refusal, target, rel, before = await _locate_yaml_target(hass, args.get("file"), tool)
     if refusal is not None:
         return refusal
-    if stale := _reviewed_conflict(args, before, tool) or _expected_conflict(args, before, tool, create=True):
+    reach = WriteReach() if restoring else await _reach(hass, target, rel, before, content)
+    if stale := _reviewed_conflict(args, _reviewed(before, reach), tool) or _expected_conflict(
+            args, before, tool, create=True):
         return stale
     if message := await hass.async_add_executor_job(lambda: _set_checks(before, args, restoring=restoring)):
         return _refused(message, tool)
-    if not restoring and (refusal := (await authoring_checks(
-            await _reach(hass, target, rel, before, content), access_key, hass, data, tool))[0]):
+    if not restoring and (refusal := (await authoring_checks(reach, access_key, hass, data, tool))[0]):
         return refusal
     result = await apply_file(hass, data, access_key, target, rel, before, content, tool,
                               snapshot_type=SNAPSHOT_TYPE, writer=_write_text)
@@ -483,14 +598,14 @@ def _prepare_patch(current: str | None, flat: dict) -> yaml_patch.PatchResult | 
     return result
 
 
-def _patch_diff(rel: str, flat: dict, before: str | None) -> dict:
+def _patch_diff(rel: str, flat: dict, before: str | None, reach: WriteReach) -> dict:
     """The approval diff of a patch: the addressed value before and after, as written."""
     op = flat["op"]
     path = yaml_patch.normalize_path(flat.get("key"), flat.get("path"))
     addressed = yaml_patch.describe_path(path)
     after = flat.get("content") if op != "remove" else None
     # Only the administrator reviews it, so both sides show as written.
-    shown_before, shown_after = _as_written(before), _as_written(after)
+    shown_before, shown_after = _as_written(before), _with_loads(after, reach)
     return {
         "kind": "yaml_diff", **_summary(f"yaml.patch.{op}", path=addressed, file=rel),
         "target": {"type": "file", "id": rel, "label": rel},
@@ -526,14 +641,14 @@ async def _tool_patch_yaml_config(
     refusal, gate_cap, actions = await authoring_checks(reach, access_key, hass, data, tool)
     if refusal is not None:
         return refusal
-    args = _bind_reviewed(args, current)
+    args = _bind_reviewed(args, _reviewed(current, reach))
 
     async def diff() -> dict:
-        return await hass.async_add_executor_job(_patch_diff, rel, flat, prepared.before)
+        return await hass.async_add_executor_job(_patch_diff, rel, flat, prepared.before, reach)
 
     blocked = await _gate(gate_cap, access_key, hass, data, tool_name=tool, args=args,
                           request_id=request_id, client_ip=client_ip,
-                          diff=_noting_reviewed_actions(diff, actions), review=bool(actions))
+                          diff=noting_reasons(diff, actions), review=bool(actions))
     if blocked is not None:
         return blocked
     return await _execute_patch_yaml_config(args, access_key, hass, data)
@@ -553,14 +668,16 @@ async def _execute_patch_yaml_config(
     refusal, target, rel, before = await _locate_yaml_target(hass, args.get("file"), tool)
     if refusal is not None:
         return refusal
-    if stale := _reviewed_conflict(args, before, tool) or _expected_conflict(args, before, tool, create=False):
+    if stale := _expected_conflict(args, before, tool, create=False):
         return stale
     prepared = await hass.async_add_executor_job(_prepare_patch, before, flat)
     if isinstance(prepared, str):
         return _refused(prepared, tool)
     content = prepared.text
-    if refusal := (await authoring_checks(
-            await _reach(hass, target, rel, before, content), access_key, hass, data, tool))[0]:
+    reach = await _reach(hass, target, rel, before, content)
+    if stale := _reviewed_conflict(args, _reviewed(before, reach), tool):
+        return stale
+    if refusal := (await authoring_checks(reach, access_key, hass, data, tool))[0]:
         return refusal
     result = await apply_file(hass, data, access_key, target, rel, before, content, tool,
                               snapshot_type=SNAPSHOT_TYPE, writer=_write_text)

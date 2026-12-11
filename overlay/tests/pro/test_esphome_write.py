@@ -21,6 +21,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.dt import utcnow
+from pytest_homeassistant.common import async_capture_events
 
 from custom_components.phoenix_mcp import catalog_text
 from custom_components.phoenix_mcp.access_key_store import (
@@ -401,6 +402,190 @@ async def test_generation_is_refused_where_it_could_strand_a_device(hass, esphom
         if line.startswith("api") else (lambda text: text + line)
     result = await _set(hass, _key(), _data(), Builder(esphome_dir), edit=edit)
     assert result[1] == "invalid_request" and fragment in _text(result[0])
+
+
+# ---------------------------------------------------------------------------
+# What a device file reaches past the device
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("block", [
+    "external_components:\n  - source: https://example.com/x\n    components: [evil]\n",
+    "packages:\n  remote: github://someone/repo/file.yaml@main\n",
+    "packages:\n  remote:\n    url: https://example.com/x\n    files: [a.yaml]\n",
+    "packages:\n  - https://example.com/x/a.yaml\n",
+    "packages:\n  inline:\n    external_components:\n      - source: github://someone/repo\n",
+    "web_server:\n  js_url: https://example.com/x.js\n",
+    "substitutions:\n  what: external_components\n${what}:\n  - source: https://example.com/x\n",
+    "esp8266:\n  board: d1_mini\n  framework:\n    source: https://example.com/framework.zip\n",
+])
+async def test_code_from_outside_the_file_waits_for_a_person_at_allow(hass, esphome_dir, block):
+    """ESPHome runs an external component's Python when it only validates a file, as a shell command is run."""
+    data, key, builder = _data(), _key("allow"), Builder(esphome_dir)
+    result = await _set(hass, key, data, builder, edit=lambda text: text + block)
+    assert result[1] == "pending_approval" and _read(esphome_dir / FILE) == DEVICE_YAML
+    diff = data.store.pending[0]["diff"]
+    assert {"key": "reviewText.reviewed.outsideCode"} in diff["reviewed_actions_key"]
+    result = await _approve("set_esphome_yaml", data.store.pending[0], key, hass, data, builder)
+    assert result[1] == "allowed" and _read(esphome_dir / FILE) == DEVICE_YAML + block
+    # The same code, reviewed once, does not hold a later change beside it.
+    result = await _set(hass, key, data, builder, edit=lambda text: text + "logger:\n")
+    assert result[1] == "allowed"
+
+
+@pytest.mark.parametrize("block", [
+    "logger:\n", "packages:\n  shared: !include common/shared.yaml\n",
+    "packages:\n  shared: !include\n    file: common/shared.yaml\n    vars: {x: y}\n",
+    "substitutions:\n  pin: GPIO4\nsensor:\n  - platform: dht\n    pin: ${pin}\n",
+    "esp8266:\n  board: d1_mini\n  framework:\n    version: recommended\n",
+])
+async def test_ordinary_device_changes_are_still_written_at_allow(hass, esphome_dir, block):
+    (esphome_dir / "common").mkdir()
+    _write(esphome_dir / "common" / "shared.yaml", "logger:\n")
+    result = await _set(hass, _key("allow"), _data(), Builder(esphome_dir), edit=lambda text: text + block)
+    assert result[1] == "allowed", _text(result[0])
+
+
+@pytest.mark.parametrize("block", [
+    "substitutions: !include ../secrets.yaml\n",
+    "substitutions: !include ../.storage/core.config_entries\n",
+    "sensor: !include {file: ../secrets.yaml}\n",
+    "substitutions: !include secrets.yaml\n",
+    "substitutions: !include .esphome/storage/x.yaml\n",
+    "packages: !include_dir_named ../packages\n",
+    "substitutions:\n  up: ../secrets\nsensor: !include ${up}.yaml\n",
+    "sensor: !include ${unknown}.yaml\n",
+    "web_server:\n  js_include: ../secrets.yaml\n",
+    "sensor: !include linked.yaml\n",
+])
+async def test_a_file_outside_the_esphome_folder_is_never_included(hass, esphome_dir, block):
+    """ESPHome prints what it includes when it checks a file, so this is refused even for a key on Confirm."""
+    (esphome_dir.parent / "secrets.yaml").write_text("garage_note: hunter2-main-value\n")
+    os.symlink(esphome_dir.parent / "secrets.yaml", esphome_dir / "linked.yaml")
+    data = _data()
+    for mode in ("allow", "confirm"):
+        result = await _set(hass, _key(mode), data, Builder(esphome_dir), edit=lambda text: text + block)
+        assert result[1] == "invalid_request" and "ESPHome folder" in _text(result[0])
+    assert data.store.pending == [] and _read(esphome_dir / FILE) == DEVICE_YAML
+
+
+async def test_the_environment_of_the_esphome_app_is_never_read(hass, esphome_dir):
+    result = await _set(hass, _key(), _data(), Builder(esphome_dir),
+                        edit=lambda text: text + "substitutions:\n  x: !env_var SUPERVISOR_TOKEN\n")
+    assert result[1] == "invalid_request" and "!env_var" in _text(result[0])
+
+
+async def test_an_include_already_in_the_file_does_not_stop_another_change(hass, esphome_dir):
+    before = DEVICE_YAML + "substitutions: !include ../common.yaml\n"
+    _write(esphome_dir / FILE, before)
+    result = await _set(hass, _key(), _data(), Builder(esphome_dir), edit=lambda text: text + "logger:\n")
+    assert result[1] == "allowed", _text(result[0])
+
+
+async def test_validation_output_masks_home_assistants_own_secrets(hass, esphome_dir):
+    """A file someone wrote by hand may include the main secrets.yaml, and ESPHome prints what it loads."""
+    (esphome_dir.parent / "secrets.yaml").write_text("garage_note: hunter2-main-value\n")
+    dump = "substitutions:\n  garage_note: hunter2-main-value\nesphome:\n  name: rf-blaster1\n"
+    builder = Builder(esphome_dir, **{
+        "devices/validate": BuilderResult(result=None, success=True, exit_code=0, output=dump)})
+    shown = await _run("validate_esphome_yaml", {"file": FILE}, _key(), hass, _data(), builder)
+    assert shown[1] == "allowed" and "name: rf-blaster1" in _body(shown)["output"]
+    assert "hunter2-main-value" not in _text(shown[0])
+
+
+_READS = "text_sensor:\n  - platform: homeassistant\n    id: relay\n    entity_id: {entity}\n"
+_DRIVES = "switch:\n  - platform: homeassistant\n    id: relay\n    entity_id: {entity}\n"
+_CALLS = ("interval:\n  - interval: 1min\n    then:\n      - homeassistant.action:\n          action: lock.unlock\n"
+          "          data:\n            entity_id: {entity}\n")
+
+
+@pytest.mark.parametrize("block,state,mode,outcome", [
+    (_READS, "YELLOW", None, "allowed"), (_READS, "GREEN", "read_only", "allowed"), (_READS, "GREEN", "hide", "denied"),
+    (_READS, None, None, "denied"),
+    (_DRIVES, "YELLOW", None, "denied"), (_DRIVES, "GREEN", None, "allowed"), (_DRIVES, "GREEN", "read_only", "denied"),
+    (_DRIVES, "GREEN", "confirm", "pending_approval"),
+    # A call the device makes always waits for a person, and still needs write access to what it names.
+    (_CALLS, "GREEN", None, "pending_approval"), (_CALLS, "YELLOW", None, "denied"), (_CALLS, None, None, "denied"),
+])
+async def test_a_device_uses_only_home_assistant_entities_the_key_could(hass, esphome_dir, block, state, mode, outcome):
+    hass.states.async_set("lock.front_door", "locked")
+    data = _data()
+    hass.data[DOMAIN] = data
+    tree = PermissionTree(domains={"sensor": PermissionNode(state="GREEN")},
+                          entities={"lock.front_door": PermissionNode(state=state)} if state else {})
+    if mode:
+        await data.rules.async_set(hass, "entities", "lock.front_door", mode)
+    text = block.format(entity="lock.front_door")
+    result = await _set(hass, _key(tree=tree), data, Builder(esphome_dir), edit=lambda before: before + text)
+    assert result[1] == outcome, _text(result[0])
+    assert (_read(esphome_dir / FILE) == DEVICE_YAML) is (outcome != "allowed")
+
+
+def _named(events: list) -> list[tuple[str, str]]:
+    return [(event.data["entity_id"], event.data["rule_applied"]) for event in events]
+
+
+@pytest.mark.parametrize("mode", ["read_only", "hide", None])
+@pytest.mark.parametrize("form", ["drives", "calls", "reads", "drives_group"])
+async def test_a_device_file_a_guardrail_refuses_tells_the_owner_which_entity(hass, esphome_dir, form, mode):
+    """One event for the held entity. Read-only still lets a device show it, so that write goes through without one."""
+    hass.states.async_set("lock.front_door", "locked")
+    hass.states.async_set("lock.all", "locked", {"entity_id": ["lock.front_door"]})
+    data = _data()
+    hass.data[DOMAIN] = data
+    tree = PermissionTree(domains={"lock": PermissionNode(state="GREEN"), "sensor": PermissionNode(state="GREEN")})
+    if mode:
+        await data.rules.async_set(hass, "entities", "lock.front_door", mode)
+    events = async_capture_events(hass, f"{DOMAIN}_rule_blocked")
+    entity = "lock.all" if form == "drives_group" else "lock.front_door"
+    block = {"reads": _READS, "calls": _CALLS}.get(form, _DRIVES).format(entity=entity)
+    result = await _set(hass, _key(tree=tree), data, Builder(esphome_dir), edit=lambda text: text + block)
+    await hass.async_block_till_done()
+    refused = mode == "hide" or (mode == "read_only" and form != "reads")
+    assert (result[1] == "denied") is refused, _text(result[0])
+    assert _named(events) == ([(entity, f"rule:{mode}")] if refused else [])
+
+
+@pytest.mark.parametrize("mode", ["read_only", "hide", None])
+async def test_a_file_pointed_at_a_held_device_tells_the_owner(hass, esphome_dir, esphome_entries, mode):
+    """The new text names a second adopted device; its entity is what the guardrail holds."""
+    _device(hass, esphome_entries)
+    esphome_entry(hass, esphome_entries, entity_ids=("sensor.porch_rssi",), title="Porch", data={"device_name": "porch"},
+                  runtime=esphome_runtime(device_info=esphome_device_info(name="porch")))
+    data = _data()
+    hass.data[DOMAIN] = data
+    if mode:
+        await data.rules.async_set(hass, "entities", "sensor.porch_rssi", mode)
+    events = async_capture_events(hass, f"{DOMAIN}_rule_blocked")
+    result = await _set(hass, _key(), data, Builder(esphome_dir),
+                        edit=lambda text: text.replace("name: rf-blaster1", "name: porch"))
+    await hass.async_block_till_done()
+    assert (result[1] == "denied") is bool(mode), _text(result[0])
+    assert _named(events) == ([("sensor.porch_rssi", f"rule:{mode}")] if mode else [])
+
+
+async def test_a_substitution_cannot_hide_the_entity_a_device_reads(hass, esphome_dir):
+    """The entity is judged with the file's substitutions filled in, also when only a substitution changes."""
+    hass.states.async_set("lock.front_door", "locked")
+    hass.states.async_set("sensor.porch", "1")
+    before = DEVICE_YAML + "substitutions:\n  what: sensor.porch\n" + _READS.format(entity="${what}")
+    _write(esphome_dir / FILE, before)
+    result = await _set(hass, _key(), _data(), Builder(esphome_dir),
+                        edit=lambda text: text.replace("what: sensor.porch", "what: lock.front_door"))
+    assert result[1] == "denied" and _read(esphome_dir / FILE) == before
+    data = _data()
+    result = await _set(hass, _key(), data, Builder(esphome_dir),
+                        edit=lambda text: text.replace("entity_id: ${what}", "entity_id: ${other}"))
+    assert result[1] == "pending_approval"
+    assert data.store.pending[0]["diff"]["reviewed_actions_key"] == [{"key": "reviewText.reviewed.computedOption"}]
+
+
+async def test_a_device_never_reads_an_attribute_that_holds_a_credential(hass, esphome_dir):
+    hass.states.async_set("sensor.porch", "1")
+    for attribute, outcome in (("access_token", "invalid_request"), ("unit_of_measurement", "allowed")):
+        result = await _set(hass, _key(), _data(), Builder(esphome_dir), edit=lambda text: text + _READS.format(
+            entity=f"sensor.porch\n    attribute: {attribute}"))
+        assert result[1] == outcome
 
 
 async def test_confirm_queues_and_the_approval_writes_only_the_reviewed_file(hass, esphome_dir, esphome_entries):
@@ -785,8 +970,13 @@ async def test_the_rename_card_names_the_action_services_that_break(hass, esphom
     diff = approval["diff"]
     assert approval["cap_name"] == "cap_esphome_flash"
     assert diff["summary_key"] == "diff.esphome.rename.services" and diff["summary_params"]["count"] == 1
-    assert diff["preview"]["action_services_renamed"] == ["esphome.rf_blaster1_transmit becomes esphome.new_name_transmit"]
-    assert diff["preview"]["compiles_and_flashes"] is True and "MAC" in diff["preview"]["retained"]
+    assert diff["preview"]["action_services_renamed"] == ["esphome.rf_blaster1_transmit > esphome.new_name_transmit"]
+    assert diff["preview"]["compiles_and_flashes"] is True
+    assert diff["preview"]["warning_key"] == "reviewText.esphome.firmware"
+    assert diff["preview"]["warnings_key"] == [{
+        "key": "reviewText.esphome.rename.actions",
+        "params": {"actions": ["esphome.rf_blaster1_transmit > esphome.new_name_transmit"]}}]
+    assert diff["preview"]["note_key"] == "reviewText.esphome.rename.kept" and "history" in diff["preview"]["note"]
     result = await _approve("rename_esphome_device", approval, key, hass, data, builder)
     assert result[1] == "allowed" and builder.commands.count("devices/rename") == 1
 
@@ -818,7 +1008,8 @@ async def test_an_offline_device_card_never_promises_a_file_only_rename(hass, es
     data = _data()
     await _rename(hass, esphome_dir, {"file": FILE, "new_name": "new-name"}, key=_key("confirm"), data=data)
     preview = data.store.pending[0]["diff"]["preview"]
-    assert preview["device_online"] is False and "may still compile" in preview["offline_note"]
+    assert preview["device_online"] is False
+    assert preview["warnings_key"] == [{"key": "reviewText.esphome.rename.offline"}] and "might still try" in preview["warnings"][0]
 
 
 # ---------------------------------------------------------------------------

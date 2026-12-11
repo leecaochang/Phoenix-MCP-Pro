@@ -260,6 +260,39 @@ async def test_a_guardrail_set_while_the_fix_waits_still_refuses_it(hass, uix):
     assert "guardrail" in refusal
 
 
+@pytest.mark.parametrize("mode", ["read_only", "hide", None])
+@pytest.mark.parametrize("who", ["agent", "health"])
+@pytest.mark.parametrize("with_entity", [False, True])
+async def test_a_reinstall_a_guardrail_refuses_tells_the_owner(hass, uix, who, with_entity, mode):
+    """The entity it holds, or the integration's entry when it has none; a scan offering the fix reports nothing."""
+    from types import SimpleNamespace
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant.common import async_capture_events
+    from custom_components.phoenix_mcp.request_authority import request_authority
+
+    if with_entity:
+        er.async_get(hass).async_get_or_create("sensor", "uix", "1", suggested_object_id="uix", config_entry=uix)
+    _guardrails(hass, mode)
+    events, key = async_capture_events(hass, "phoenix_mcp_rule_blocked"), _key(pass_through=True)
+    with patch.object(integration_reinstall, "async_ws_command", _Marketplace()):
+        await health_repairs.offer_health_repairs(hass, None, [_broken()])
+        assert events == []
+    if who == "agent":
+        result, _runtime = await _call(hass, {"domain": "uix"}, key)
+        assert (result[1] == "pending_approval") is (mode is None), _text(result[0])
+    else:
+        token = request_authority.set(SimpleNamespace(current_access_key=lambda: key))
+        try:
+            with patch.object(integration_reinstall, "async_ws_command", _Marketplace()):
+                _subject, refusal = await health_repairs._repair("reinstall_integration").current("uix", hass, None)
+        finally:
+            request_authority.reset(token)
+        assert (refusal is None) is (mode is None)
+    await hass.async_block_till_done()
+    held = ("sensor.uix", f"rule:{mode}") if with_entity else (uix.entry_id, "rule:unresolved_config_entry")
+    assert [(event.data["entity_id"], event.data["rule_applied"]) for event in events] == ([held] if mode else [])
+
+
 @pytest.mark.parametrize("mode", ["allow", "confirm"])
 async def test_allow_or_confirm_on_the_integration_lets_health_reinstall_it(hass, uix, mode):
     """Confirm asks for an administrator's approval, which every reinstall waits for in Review anyway."""

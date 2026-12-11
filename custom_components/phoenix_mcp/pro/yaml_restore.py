@@ -4,7 +4,8 @@ A recovery restore follows the core receipt flow: the first call returns the sna
 target fingerprint, a second call echoing both is approval-gated, and the executor revalidates both
 against the live file. A restore rechecks placement, protected keys and the authoring checks the
 YAML tools apply (yaml_files.authoring_checks) but not removal declarations, and never deletes a
-file: a snapshot of an absent file is refused. An administrator's restore skips the authoring checks.
+file: a snapshot of an absent file is refused. The fingerprint covers the files the snapshot loads
+too. An administrator's restore skips the authoring checks.
 """
 
 from __future__ import annotations
@@ -22,20 +23,29 @@ from ..const import CAP_DENY
 from ..data import PhoenixData
 from ..edition_types import RecoveryAdapter
 from ..helpers import content_hash
-from ..tool_common import (
-    _CAP_FORBIDDEN_MESSAGE, _gate, _noting_reviewed_actions, _restore_ctx, _tool_error, _tool_success,
-)
+from ..tool_common import _CAP_FORBIDDEN_MESSAGE, _gate, _restore_ctx, _tool_error, _tool_success
 from ..tools.recovery import _execute_restore_configuration
 from .files import _read, apply_file
+from .review_reasons import noting_reasons
 from .tool_defs import CAP_YAML_WRITE
 from .yaml_files import (
-    SNAPSHOT_TYPE, _as_written, _execute_set_yaml_config, _masked, _reach, _reach_refusal, _write_text, authoring_checks,
+    SNAPSHOT_TYPE, _as_written, _execute_set_yaml_config, _masked, _reach, _with_loads, _write_text, authoring_checks,
     placement_refusal, resolve_target, yaml_snapshot,
 )
-from .yaml_mounts import protected_refusal
+from .yaml_mounts import WriteReach, protected_refusal
 
 _TOOL = "restore_configuration"
 _ABSENT = "This snapshot is of a file that did not exist; restoring it would delete configuration, so it is refused."
+
+
+def _denied(access_key: AccessKeyRecord) -> bool:
+    """Whether the key lacks either capability the YAML write tools need."""
+    return CAP_DENY in (effective_cap(access_key, CAP_YAML_WRITE), effective_cap(access_key, "cap_yaml_edit"))
+
+
+def _fingerprint(rel: str, current: str | None, reach: WriteReach) -> str:
+    """What the receipt binds: the live file, the keys it lands under and the files the snapshot would load."""
+    return content_hash([yaml_snapshot(rel, current), reach.reviewed])
 
 
 def _valid(snapshot: Any) -> bool:
@@ -75,7 +85,7 @@ async def request_restore(
     data: PhoenixData, request_id: str, client_ip: str | None,
 ) -> tuple[dict, str, str]:
     """Return a receipt, or with the receipt echoed, gate and run the restore."""
-    if effective_cap(access_key, CAP_YAML_WRITE) == CAP_DENY:
+    if _denied(access_key):
         return _tool_error(_CAP_FORBIDDEN_MESSAGE), "denied", _TOOL
     snapshot = record.get(side)
     if not _valid(snapshot):
@@ -86,21 +96,22 @@ async def request_restore(
         return refusal
     gate_cap = CAP_YAML_WRITE
     actions: list[str] = []
+    reach = WriteReach()
     if _restore_ctx.get() is None:
         reach = await _reach(hass, target, rel, current, snapshot["content"])
         refusal, gate_cap, actions = await authoring_checks(reach, access_key, hass, data, _TOOL)
         if refusal is not None:
             return refusal
     try:
-        digest, fingerprint = content_hash(snapshot), content_hash(yaml_snapshot(rel, current))
+        digest, fingerprint = content_hash(snapshot), _fingerprint(rel, current, reach)
     except ConfigurationRecoveryError as exc:
         return _tool_error(str(exc)), "invalid_request", _TOOL
     after = snapshot.get("content")
 
     async def diff(masked: bool = False) -> dict:
         # The agent's confirmation reply is masked; the approval the administrator reviews is not.
-        shown = _masked if masked else _as_written
-        before_shown, after_shown = await hass.async_add_executor_job(lambda: (shown(current), shown(after)))
+        before_shown, after_shown = await hass.async_add_executor_job(
+            lambda: (_masked(current), _masked(after)) if masked else (_as_written(current), _with_loads(after, reach)))
         return {"kind": "yaml_diff", **_summary("restore.yaml_file", label=rel),
                 "target": {"type": "file", "id": rel, "label": rel},
                 "before": before_shown, "after": after_shown}
@@ -115,7 +126,7 @@ async def request_restore(
     bound = {"recovery_id": record["id"], "side": side, "snapshot_digest": digest, "target_fingerprint": fingerprint}
     blocked = await _gate(gate_cap, access_key, hass, data, tool_name=_TOOL, args=bound,
                           request_id=request_id, client_ip=client_ip,
-                          diff=_noting_reviewed_actions(diff, actions), review=bool(actions))
+                          diff=noting_reasons(diff, actions), review=bool(actions))
     if blocked is not None:
         return blocked
     return await _execute_restore_configuration(bound, access_key, hass, data)
@@ -125,21 +136,22 @@ async def execute_restore(
     args: dict, record: dict, side: str, snapshot: dict, access_key: AccessKeyRecord,
     hass: HomeAssistant, data: PhoenixData,
 ) -> tuple[dict, str, str]:
-    """Revalidate the snapshot, placement, protected keys, authoring scope and the live file after approval, then write."""
-    if effective_cap(access_key, CAP_YAML_WRITE) == CAP_DENY:
+    """Revalidate the snapshot, placement, protected keys, every authoring check and the live files after approval, then write."""
+    if _denied(access_key):
         return _tool_error(_CAP_FORBIDDEN_MESSAGE), "denied", _TOOL
     if not _valid(snapshot) or content_hash(snapshot) != args.get("snapshot_digest"):
         return _tool_error("The selected file snapshot changed after approval."), "invalid_request", _TOOL
     refusal, target, rel, current = await _target(hass, snapshot, restoring=True)
     if refusal is not None:
         return refusal
+    administrator = _restore_ctx.get() is not None
+    reach = WriteReach() if administrator else await _reach(hass, target, rel, current, snapshot["content"])
     try:
-        if content_hash(yaml_snapshot(rel, current)) != args.get("target_fingerprint"):
-            return _tool_error("The file changed after approval."), "invalid_request", _TOOL
+        if _fingerprint(rel, current, reach) != args.get("target_fingerprint"):
+            return _tool_error("The file, or one it loads, changed after approval."), "invalid_request", _TOOL
     except ConfigurationRecoveryError as exc:
         return _tool_error(str(exc)), "invalid_request", _TOOL
-    if _restore_ctx.get() is None and (refusal := _reach_refusal(
-            await _reach(hass, target, rel, current, snapshot["content"]), access_key, hass, _TOOL)[0]):
+    if not administrator and (refusal := (await authoring_checks(reach, access_key, hass, data, _TOOL))[0]):
         return refusal
     return await apply_file(hass, data, access_key, target, rel, current, snapshot["content"], _TOOL,
                             source=snapshot, snapshot_type=SNAPSHOT_TYPE, writer=_write_text)

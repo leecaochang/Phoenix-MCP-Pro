@@ -38,6 +38,10 @@ _SPLIT_UNSAFE_NAME = re.compile(r"[^a-z0-9_-]+")
 # A named-directory file's stem is the script id, so the id must make a plain file name.
 _SPLIT_FILE_ID = re.compile(r"[a-z0-9_]+")
 
+MSG_SPLIT_NO_CAPABILITY = (
+    "Changing a {domain} outside Home Assistant's editor file needs the Write YAML capability, which this access "
+    "key does not have. Nothing was written."
+)
 MSG_SPLIT_CONFIRM = (
     "Changing hand-written {domain} YAML needs a person's approval for this access key, so nothing was "
     "written without one."
@@ -70,8 +74,8 @@ def _split_caller_refusal(domain: str, refusal: OpResult) -> OpResult | None:
     An admin restore may. Otherwise the request's current key needs cap_yaml_write: Allow, or Confirm
     when a person approved this write or the domain capability sends it for approval. At Confirm with
     the domain capability at Allow, the change is admitted after review: the tool sends it to a person
-    (HAND_WRITTEN_REVIEW), and any other path refuses it. A job with no caller, a key no longer
-    current, and a key without the capability get the core's own refusal.
+    (HAND_WRITTEN_REVIEW), and any other path refuses it. A key without the capability is told it needs it;
+    a job with no caller and a key no longer current get the core's own refusal.
     """
     if _restore_ctx.get() is not None:
         return None
@@ -87,18 +91,20 @@ def _split_caller_refusal(domain: str, refusal: OpResult) -> OpResult | None:
     if mode == CAP_ALLOW:
         return None
     if mode != CAP_CONFIRM:
-        return refusal
+        return _split_refused(MSG_SPLIT_NO_CAPABILITY.format(domain=domain))
     if _approved_exec_ctx.get() or effective_cap(key, _SPLIT_DOMAIN_CAPS[domain]) == CAP_CONFIRM:
         return None
     return _split_refused(MSG_SPLIT_CONFIRM.format(domain=domain), HAND_WRITTEN_REVIEW)
 
 
 def _split_file_refusal(path: str, domain: str, config_dir: str) -> OpResult | None:
-    """Refuse a file outside the configuration directory, configuration.yaml or secrets.yaml, or one
-    loaded under any key but the domain's (packages included), or when that cannot be shown."""
+    """Refuse a file outside the configuration directory, configuration.yaml or secrets.yaml, a link in an
+    include folder to a file kept elsewhere, or one loaded under any key but the domain's (packages
+    included), or when that cannot be shown."""
     refusal = _split_refused(MSG_SPLIT_SHARED.format(domain=domain, name=os.path.basename(path)))
     real, base = os.path.realpath(path), os.path.realpath(config_dir)
-    if not real.startswith(base + os.sep) or real == os.path.join(base, CONFIGURATION_YAML) or is_secrets_file(real):
+    if (os.path.islink(path) or not real.startswith(base + os.sep) or real == os.path.join(base, CONFIGURATION_YAML)
+            or is_secrets_file(real)):
         return refusal
     scan = scan_mount_points(config_dir, real)
     if not scan.readable or scan.keys != {domain} or scan.opaque & _SPLIT_PROTECTED_KEYS:

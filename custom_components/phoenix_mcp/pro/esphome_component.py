@@ -31,12 +31,13 @@ from .esphome_draft import (
     ESPHOME_BUILDER_TOO_OLD, esphome_too_old_refusal,
     ESPHOME_FIELDS_MAX_CHARS, ESPHOME_IDENTIFIER_RE, EsphomeDraftChecked, EsphomeDraftRead, esphome_after_in_scope,
     esphome_builder_dry_run, esphome_builder_refused, esphome_draft_check, esphome_draft_read,
-    esphome_effect_uncertain, esphome_json_refusal, esphome_same_text,
+    esphome_effect_uncertain, esphome_json_refusal, esphome_reach_refusal, esphome_same_text,
 )
 from .esphome_write import (
     _ESPHOME_NO_BUILDER, _ESPHOME_REFUSED_CODES, _ESPHOME_WRITE_NOTE, RESOURCE_TYPE, _esphome_owner_preview,
     _esphome_refused, esphome_read_back, esphome_write_denied,
 )
+from .review_reasons import noting_reasons
 from .tool_defs import ADD_ESPHOME_COMPONENT, CAP_ESPHOME_WRITE
 
 _TOOL = ADD_ESPHOME_COMPONENT
@@ -89,7 +90,8 @@ async def esphome_component_preview(
         return _esphome_refused(checked, rel), path, rel, None, None
     if not await esphome_after_in_scope(hass, access_key, rel, read.before, merged, checked.declared):
         return (_tool_error(_ESPHOME_NOT_FOUND), "denied", f"esphome:{rel}"), path, rel, None, None
-    return None, path, rel, read, checked
+    refusal, _reasons = esphome_reach_refusal(hass, access_key, rel, checked.judged)
+    return refusal, path, rel, read, checked
 
 
 async def _esphome_component_refusal(
@@ -150,9 +152,11 @@ async def _tool_add_esphome_component(
     assert read is not None and checked is not None
     args = _bind_reviewed(args, [read.before, checked.after])
     component = args["component_id"]
+    _refusal, reasons = esphome_reach_refusal(hass, access_key, rel, checked.judged)
     blocked = await _gate(
         CAP_ESPHOME_WRITE, access_key, hass, data, tool_name=_TOOL, args=args, request_id=request_id,
-        client_ip=client_ip, diff=lambda: _esphome_component_diff(hass, rel, component, read, checked),
+        client_ip=client_ip, review=bool(reasons),
+        diff=noting_reasons(lambda: _esphome_component_diff(hass, rel, component, read, checked), reasons),
     )
     if blocked is not None:
         return blocked

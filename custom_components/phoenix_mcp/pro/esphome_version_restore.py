@@ -33,13 +33,15 @@ from ..tools import esphome as esphome_tools
 from ..tools.esphome import _ESPHOME_BUILDER_UNREACHABLE, _ESPHOME_NOT_FOUND, _ESPHOME_PATH_REFUSED, _ESPHOME_SHA_RE
 from ..yaml_includes import YamlParseError
 from .esphome_draft import (
-    esphome_after_in_scope, esphome_builder_refused, esphome_effect_uncertain,
+    esphome_after_in_scope, esphome_builder_refused, esphome_effect_uncertain, esphome_judged, esphome_reach_refusal,
     esphome_read_now, esphome_same_text, esphome_secret_state,
 )
+from .esphome_judge import EsphomeJudged
 from .esphome_write import (
     _ESPHOME_NO_BUILDER, _ESPHOME_REFUSED_CODES, _ESPHOME_WITHHELD, _ESPHOME_WRITE_NOTE, RESOURCE_TYPE,
     _esphome_owner_preview, _esphome_refused, esphome_read_back, esphome_write_denied,
 )
+from .review_reasons import noting_reasons
 from .tool_defs import CAP_ESPHOME_WRITE, RESTORE_ESPHOME_VERSION
 
 _TOOL = RESTORE_ESPHOME_VERSION
@@ -49,7 +51,8 @@ Result = tuple[dict, str, str]
 
 class EsphomeRestorePlan(NamedTuple):
     """A reviewed restore: the file, the full commit id, the text now (None if absent), the version's,
-    and the device the version names (``declared``), which its approval card shows."""
+    the device the version names (``declared``), which its approval card shows, and why a person reviews
+    the restore whatever the capability allows (``reasons``)."""
 
     path: str
     rel: str
@@ -59,12 +62,13 @@ class EsphomeRestorePlan(NamedTuple):
     masked_current: str | None
     masked_target: str
     declared: DeclaredDevice | None = None
+    reasons: tuple[str, ...] = ()
 
 
 def esphome_restore_masks(
     hass: HomeAssistant, rel: str, current: str | None, target: str,
-) -> tuple[str | None, str, DeclaredDevice | None] | str:
-    """(masked current, masked version, the device the version declares), or a refusal. Executor only.
+) -> tuple[str | None, str, DeclaredDevice | None, EsphomeJudged] | str:
+    """(masked current, masked version, the device it declares, what it newly reaches), or a refusal. Executor only.
 
     The version is masked whole: it can hold a credential since rotated out of every current file.
     A current file that does not parse is withheld rather than shown.
@@ -76,15 +80,16 @@ def esphome_restore_masks(
     try:
         masked_target = redact_esphome_text(target, secret_values, packages)[0]
         declared = declared_device(target)
+        judged = esphome_judged(hass, rel, current, target)
     except (YamlParseError, RecursionError):
         return "That version does not parse, so its credentials cannot be masked; it is not restored."
     if current is None:
-        return None, masked_target, declared
+        return None, masked_target, declared, judged
     try:
         masked_current = redact_esphome_text(current, secret_values, packages)[0]
     except (YamlParseError, RecursionError):
         masked_current = _ESPHOME_WITHHELD
-    return masked_current, masked_target, declared
+    return masked_current, masked_target, declared, judged
 
 
 async def esphome_restore_preview(
@@ -106,6 +111,7 @@ async def esphome_restore_preview(
             return refusal
     # A deleted file's content is not read yet, so core's rule for an unread file applies.
     elif not esphome_tools._esphome_file_in_scope(hass, access_key, rel, write=True):
+        esphome_tools._report_refused_file(hass, access_key, rel, None)
         return _tool_error(_ESPHOME_NOT_FOUND), "denied", resource
     versions = await esphome_tools._esphome_versions(hass, url, rel)
     if versions is None:
@@ -134,13 +140,16 @@ async def esphome_restore_preview(
     masks = await hass.async_add_executor_job(esphome_restore_masks, hass, rel, current, target)
     if isinstance(masks, str):
         return _esphome_refused(masks, rel)
-    masked_current, masked_target, declared = masks
+    masked_current, masked_target, declared, judged = masks
     if current is not None and esphome_same_text(current, target):
         return _esphome_refused("The file already holds that version; nothing to restore.", rel)
     # The version may name another device than the file does now: every owner it names needs scope too.
     if not await esphome_after_in_scope(hass, access_key, rel, current, target, declared):
         return _tool_error(_ESPHOME_NOT_FOUND), "denied", resource
-    return EsphomeRestorePlan(path, rel, sha, current, target, masked_current, masked_target, declared)
+    refusal, reasons = esphome_reach_refusal(hass, access_key, rel, judged)
+    if refusal is not None:
+        return refusal
+    return EsphomeRestorePlan(path, rel, sha, current, target, masked_current, masked_target, declared, tuple(reasons))
 
 
 def _esphome_restore_diff(hass: HomeAssistant, plan: EsphomeRestorePlan) -> dict:
@@ -185,7 +194,8 @@ async def _tool_restore_esphome_version(
     args = _bind_reviewed(args, [plan.current, plan.target])
     blocked = await _gate(
         CAP_ESPHOME_WRITE, access_key, hass, data, tool_name=_TOOL, args=args, request_id=request_id,
-        client_ip=client_ip, diff=lambda: _esphome_restore_diff(hass, plan),
+        client_ip=client_ip, review=bool(plan.reasons),
+        diff=noting_reasons(lambda: _esphome_restore_diff(hass, plan), list(plan.reasons)),
     )
     if blocked is not None:
         return blocked

@@ -16,7 +16,7 @@ from unittest.mock import AsyncMock
 import pytest
 from homeassistant.util.dt import utcnow
 
-from custom_components.phoenix_mcp.access_key_store import AccessKeyRecord, AccessKeyStore
+from custom_components.phoenix_mcp.access_key_store import AccessKeyRecord, AccessKeyStore, snapshot_preset
 from custom_components.phoenix_mcp.const import CAP_ALLOW, CAP_CONFIRM, CAP_DENY, STORAGE_VERSION
 from custom_components.phoenix_mcp.edition import EDITION, EDITION_CAPABILITY_NAMES
 from custom_components.phoenix_mcp.personas import PERSONA_DEFINITIONS, detect_persona, persona_edition_caps
@@ -112,3 +112,38 @@ def test_every_persona_without_pro_grants_keeps_every_pro_capability_at_deny():
     for persona in set(PERSONA_DEFINITIONS) - set(PRO_GRANTS):
         assert set(persona_edition_caps(persona).values()) == {CAP_DENY}
     assert set(persona_edition_caps("home_admin")) == set(EDITION_CAPABILITY_NAMES)
+
+
+# To append to ../phoenix-mcp-pro/overlay/tests/pro/test_personas_pro.py
+
+async def test_a_key_marked_custom_by_another_edition_takes_nothing_and_reads_custom(hass):
+    """It only matched the persona because the Marketplace edition had dropped its Pro half."""
+    record = _record("home_admin")
+    record.edition_caps_declined = True
+    record.presets = [snapshot_preset(record, "Home")]
+    store, _ = await _load(hass, record)
+    loaded = store.get_access_key_by_id(record.id)
+    assert loaded.persona == "custom" and set(loaded.edition_caps.values()) == {CAP_DENY}
+    assert loaded.presets[0].persona == "custom"
+    assert {loaded.presets[0].caps[cap] for cap in EDITION_CAPABILITY_NAMES} == {CAP_DENY}
+
+
+async def test_a_presets_persona_adopts_its_pro_capabilities_with_the_key(hass):
+    """Applying the preset must not take away what the same persona gave the key."""
+    record = _record("home_admin")
+    record.presets = [snapshot_preset(record, "Home")]
+    store, _ = await _load(hass, record)
+    (preset,) = store.get_access_key_by_id(record.id).presets
+    assert {cap for cap, mode in preset.caps.items() if cap in EDITION_CAPABILITY_NAMES and mode == CAP_CONFIRM} \
+        == PRO_GRANTS["home_admin"]
+    assert detect_persona(preset.caps) == preset.persona == "home_admin"
+
+
+@pytest.mark.parametrize("persona", ["custom", "read_only", "home_companion"])
+async def test_a_preset_without_a_pro_persona_keeps_its_capabilities(hass, persona):
+    record = _record(persona)
+    record.presets = [snapshot_preset(record, "Other")]
+    store, storage = await _load(hass, record)
+    (preset,) = store.get_access_key_by_id(record.id).presets
+    assert {preset.caps[cap] for cap in EDITION_CAPABILITY_NAMES} == {CAP_DENY}
+    storage.async_save.assert_not_awaited()

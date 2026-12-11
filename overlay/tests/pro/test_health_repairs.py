@@ -549,6 +549,13 @@ async def test_trusted_networks_remove_drops_that_provider_and_warns(hass, confi
     assert outcome == "invalid_request" and "homeassistant.auth_providers" in _text(restored)
 
 
+async def test_a_provider_is_named_to_the_agent_without_the_id_someone_chose(hass, config):
+    _write(config, "configuration.yaml", CORE.replace("- type: trusted_networks\n", "- type: trusted_networks\n      id: annas_tablet\n"))
+    edit = await hass.async_add_executor_job(
+        health_repairs.plan_trusted_networks_remove, hass, "trusted_networks:annas_tablet")
+    assert edit.result["removed_provider"] == "trusted_networks" and "annas_tablet" not in json.dumps(edit.result)
+
+
 async def test_the_only_provider_takes_auth_providers_with_it(hass, config, data, admin, trusted):
     text = "homeassistant:\n  name: Home\n  auth_providers:\n    - type: trusted_networks\n      trusted_networks: 192.168.1.0/24\n"
     _write(config, "configuration.yaml", text)
@@ -603,7 +610,8 @@ async def test_remote_code_remove_removes_one_module_address(hass, config, data,
     _approval, body = await _repair(hass, data, admin, finding, "remote_code_remove", target)
     assert _read(config, "configuration.yaml") == FRONTEND.replace(
         "    - https://cdn.example.com/card.js?v=3  # pinned elsewhere\n", "")
-    assert body["removed_url"] == "https://cdn.example.com/card.js" and body["restart_required"]
+    # The agent may run on a cloud model, so its result never repeats the address.
+    assert body["source"] == "module" and body["restart_required"] and "cdn.example.com" not in json.dumps(body)
 
 
 async def test_remote_code_remove_removes_a_yaml_resource_and_a_panel(hass, config, data, admin, monkeypatch):
@@ -682,7 +690,9 @@ async def test_secret_move_moves_each_value_under_a_new_name_and_keeps_it_only_i
     after = SECRETS_CONFIG.replace(API_KEY, "!secret notify_pushover_api_key_2")
     assert _read(config, "configuration.yaml") == after
     assert _read(config, "secrets.yaml") == SECRETS + f"notify_pushover_api_key_2: {API_KEY}\n"
-    assert body["names"] == ["notify_pushover_api_key_2"] and body["keys"] == ["notify.0.api_key"]
+    # The keys and the names made from them are for Review: people choose them.
+    assert body["moved"] == 1 and "pushover" not in json.dumps(body)
+    assert approval["diff"]["preview"]["keys"] == ["notify.0.api_key"]
     _approval, body = await _repair(hass, data, admin, _secret("configuration.yaml:url"), "secret_move",
                                     "configuration.yaml:url")
     assert _read(config, "configuration.yaml") == after.replace(

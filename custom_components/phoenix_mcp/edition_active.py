@@ -19,11 +19,14 @@ from .pro.tool_defs import (
 )
 
 _NEEDS_BUILDER = "needs a running Device Builder; Pro's own tests approve it against a fake one"
-_DEVICE_FILE = "an ESPHome device file; the device runs its old firmware until an install, which the guardrails judge"
+_DEVICE_FILE = (
+    "an ESPHome device file; the device runs its old firmware until an install, which the guardrails judge, and "
+    "esphome_draft.esphome_reach_refusal judges the Home Assistant entities it names and the code it brings in"
+)
 _YAML_CONFIG = (
     "configuration text, actuating nothing until it runs; yaml_files.authoring_checks judges what the steps it "
-    "adds reach and the guardrail on each automation, script or scene it changes, before the approval and again "
-    "when the approved write runs"
+    "adds reach, every entity its other configuration names and the guardrail on each automation, script or scene "
+    "it changes, before the approval and again when the approved write or restore runs"
 )
 
 EDITION_SPEC = EditionSpec(
@@ -95,9 +98,13 @@ EDITION_SPEC = EditionSpec(
             "removes a secrets.yaml a Health repair created, when the move's second write failed",
     },
     authoring=SPLIT_FILE_AUTHORING,
+    hand_written_text=(
+        "a key with Write YAML can also change one in a hand-written file that configuration.yaml includes for that "
+        "type alone, and one in a package or written inline in configuration.yaml is refused"
+    ),
     # A Health fix of a hand-written automation, script or scene file needs Write YAML; it waits for approval.
     health_caps={CAP_YAML_WRITE: "confirm"},
-    # What each persona gains in Pro, all at Confirm so every change still waits for a person (user, 2026-12-05).
+    # What each persona gains in Pro, all at Confirm so every change still waits for a person.
     persona_caps={
         "home_admin": {CAP_YAML_WRITE: "confirm", CAP_FILE_WRITE: "confirm", CAP_ESPHOME_WRITE: "confirm",
                        CAP_CORE_CONFIG: "confirm"},

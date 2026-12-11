@@ -19,6 +19,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.dt import utcnow
+from pytest_homeassistant.common import async_capture_events
 
 from custom_components.phoenix_mcp import catalog_text
 from custom_components.phoenix_mcp.access_key_store import AccessKeyRecord, PermissionNode, PermissionTree
@@ -775,7 +776,7 @@ async def test_a_host_command_key_waits_for_a_person_and_removing_it_does_not(ha
 async def test_a_reviewed_action_in_any_included_file_waits_for_a_person(hass, config):
     data = _data()
     new = TEMPLATES + "- button:\n    - name: Wipe\n      press:\n        - action: shell_command.wipe\n"
-    _, outcome, _ = await _set(hass, _key(), data, file="templates.yaml", content=new,
+    _, outcome, _ = await _set(hass, _key(cap_automation_write="allow"), data, file="templates.yaml", content=new,
                                expected_hash=_hash(config, "templates.yaml"))
     assert outcome == "pending_approval" and data.store.pending[0]["diff"]["reviewed_actions"] == ["shell_command.wipe"]
 
@@ -939,6 +940,515 @@ async def test_an_include_of_a_file_that_holds_credentials_is_refused(hass, conf
         content=CONFIG + f"homeassistant:\n  customize:\n    sensor.x:\n      info: !include {include}\n")
     assert outcome == "invalid_request", _text(content)
     assert _read(config, "configuration.yaml") == before
+
+
+# ---------------------------------------------------------------------------
+# What Home Assistant would load, whatever form or tag the text uses
+# ---------------------------------------------------------------------------
+
+ENV = "!env_var PHX_UNSET_NAME "
+
+
+def _loaded(config: str, text: str):
+    """What Home Assistant's own loader makes of some YAML."""
+    from homeassistant.util.yaml import load_yaml
+
+    _write(config, "probe.yaml", text)
+    try:
+        return load_yaml(os.path.join(config, "probe.yaml"))
+    finally:
+        os.remove(os.path.join(config, "probe.yaml"))
+
+
+@pytest.mark.parametrize("block,key", [
+    ("http:\n  use_x_forwarded_for: true\n  trusted_proxies:\n    - 0.0.0.0/0\n", "http"),
+    ("homeassistant:\n  auth_providers:\n    - type: trusted_networks\n      trusted_networks: 0.0.0.0/0\n", "homeassistant"),
+    ("shell_command:\n  wipe: rm -rf /tmp/x\n", "shell_command"),
+    ("logger:\n  default: info\n", "logger"),
+])
+async def test_a_key_home_assistant_names_only_when_it_loads_is_refused(hass, config, block, key):
+    assert list(_loaded(config, ENV + block)) == [key]
+    content, outcome, _ = await _set(hass, _key(), _data(), content=CONFIG + ENV + block, expected_hash=_hash(config))
+    assert outcome == "invalid_request" and "PHX_UNSET_NAME" in _text(content)
+    assert _read(config, "configuration.yaml") == CONFIG
+
+
+@pytest.mark.parametrize("tagged", ["action", "target"])
+async def test_an_environment_variable_cannot_hide_what_an_automation_does(hass, authored, tagged):
+    data, key = _data(), _grant(cap_automation_write="allow")
+    hass.data[DOMAIN] = data
+    await data.rules.async_set(hass, "entities", "lock.front_door", "read_only")
+    content = UNLOCK.replace("action: lock", f"action: {ENV}lock") if tagged == "action" else \
+        UNLOCK.replace("entity_id: lock", f"entity_id: {ENV}lock")
+    assert _loaded(authored, content) == _loaded(authored, UNLOCK)
+    _, outcome, _ = await _set(hass, key, data, file="automations.yaml", content=content,
+                               expected_hash=_hash(authored, "automations.yaml"))
+    assert outcome == "invalid_request" and _read(authored, "automations.yaml") == "[]\n"
+
+
+async def test_a_secret_may_hold_a_value_and_one_that_hides_a_target_waits_for_a_person(hass, authored):
+    data, key = _data(), _grant(cap_automation_write="allow")
+    _, outcome, _ = await _set(hass, key, data, content=_read(authored, "configuration.yaml") + "mqtt:\n  broker: !secret broker\n",
+                               expected_hash=_hash(authored))
+    assert outcome == "allowed"
+    _, outcome, _ = await _set(hass, key, data, file="automations.yaml", expected_hash=_hash(authored, "automations.yaml"),
+                               content=UNLOCK.replace("entity_id: lock.front_door", "entity_id: !secret door"))
+    assert outcome == "pending_approval"
+
+
+async def test_a_set_of_entities_is_refused_as_a_check_cannot_walk_it(hass, authored):
+    """Home Assistant iterates any collection of entity IDs, so a YAML set would name one unseen."""
+    content = UNLOCK.replace("entity_id: lock.front_door", "entity_id: !!set {lock.front_door: null}")
+    assert _loaded(authored, content)[0]["actions"][0]["target"]["entity_id"] == {"lock.front_door"}
+    _, outcome, _ = await _set(hass, _grant(cap_automation_write="allow"), _data(), file="automations.yaml",
+                               content=content, expected_hash=_hash(authored, "automations.yaml"))
+    assert outcome == "invalid_request" and _read(authored, "automations.yaml") == "[]\n"
+
+
+async def test_a_value_hidden_before_the_write_does_not_stop_another_change(hass, config):
+    before = CONFIG + f"mqtt:\n  broker: {ENV}localhost\n"
+    _write(config, "configuration.yaml", before)
+    _, outcome, _ = await _set(hass, _key(), _data(), content=before + "logger:\n", expected_hash=_hash(config))
+    assert outcome == "allowed"
+
+
+SCENE_PLATFORM = "- platform: homeassistant\n  states:\n    - name: Open\n      entities:\n        {member}: 'on'\n"
+
+
+@pytest.mark.parametrize("member,caps,outcome", [
+    ("switch.pump", {"cap_physical_control": "allow"}, "denied"),
+    ("lock.front_door", {}, "denied"),
+    ("lock.front_door", {"cap_physical_control": "allow"}, "allowed"),
+    ("light.kitchen", {}, "allowed"),
+])
+async def test_a_scene_in_its_platform_form_meets_the_scene_checks(hass, authored, member, caps, outcome):
+    from homeassistant.components.homeassistant.scene import PLATFORM_SCHEMA
+
+    hass.states.async_set("switch.pump", "off")
+    content = SCENE_PLATFORM.format(member=member)
+    assert list(PLATFORM_SCHEMA(_loaded(authored, content)[0])["states"][0]["entities"]) == [member]
+    _, result, _ = await _set(hass, _grant(cap_scene_write="allow", **caps), _data(), file="scenes.yaml",
+                              content=content, expected_hash=_hash(authored, "scenes.yaml"))
+    assert result == outcome
+
+
+async def test_the_guardrail_on_a_scene_holds_its_platform_form(hass, authored):
+    data = _data()
+    hass.data[DOMAIN] = data
+    text = SCENE_PLATFORM.format(member="light.kitchen").replace("name: Open", "name: Open\n      id: evening")
+    _write(authored, "scenes.yaml", text)
+    er.async_get(hass).async_get_or_create("scene", "homeassistant", "evening", suggested_object_id="evening")
+    await data.rules.async_set(hass, "entities", "scene.evening", "read_only")
+    _, outcome, _ = await _set(hass, _grant(cap_scene_write="allow"), data, file="scenes.yaml",
+                               content=text.replace("'on'", "'off'"), expected_hash=_hash(authored, "scenes.yaml"))
+    assert outcome == "denied" and _read(authored, "scenes.yaml") == text
+
+
+WRAPPERS = {
+    "thermostat": "climate:\n  - platform: generic_thermostat\n    name: W\n    heater: {entity}\n    target_sensor: light.kitchen\n",
+    "light_switch": "light:\n  - platform: switch\n    name: W\n    entity_id: {entity}\n",
+    "template_reads": "template:\n  - sensor:\n      - name: W\n        state: \"{{{{ states('{entity}') }}}}\"\n",
+    "template_path": "template:\n  - sensor:\n      - name: W\n        state: '{{{{ states.{entity}.state }}}}'\n",
+    "attribute_of": "media_player:\n  - platform: universal\n    name: W\n    attributes:\n      state: {entity}|state\n",
+    "customized": "homeassistant:\n  customize:\n    {entity}:\n      friendly_name: W\n",
+    "group": "group:\n  w:\n    entities: light.kitchen, {entity}\n",
+}
+
+
+@pytest.mark.parametrize("form", WRAPPERS)
+@pytest.mark.parametrize("entity,mode,outcome", [
+    ("lock.front_door", None, "allowed"), ("lock.front_door", "hide", "denied"), ("lock.front_door", "read_only", "denied"),
+    ("switch.pump", None, "denied"), ("switch.absent", None, "denied"),
+])
+async def test_configuration_names_only_entities_the_key_may_write(hass, config, form, entity, mode, outcome):
+    """As create_helper judges the same wrapper: what it makes can publish and drive the entity."""
+    data = _data()
+    hass.data[DOMAIN] = data
+    for name in ("lock.front_door", "light.kitchen", "switch.pump"):
+        hass.states.async_set(name, "on")
+    if mode:
+        await data.rules.async_set(hass, "entities", entity, mode)
+    content, result, _ = await _set(hass, _grant(), data, content=CONFIG + WRAPPERS[form].format(entity=entity),
+                                    expected_hash=_hash(config))
+    assert result == outcome, _text(content)
+    assert (_read(config, "configuration.yaml") == CONFIG) is (outcome == "denied")
+    if outcome == "denied":  # an entity that is hidden, out of scope or absent reads the same
+        assert "do not exist or are outside this access key's write scope: " + entity in _text(content)
+
+
+async def test_an_entity_the_configuration_already_named_may_stay(hass, config):
+    """templates.yaml reads sensor.outdoor_temp, which this key has no access to; a change beside it still lands."""
+    _, outcome, _ = await _set(hass, _key(), _data(), file="templates.yaml", content=TEMPLATES.replace("'off'", "'on'"),
+                               expected_hash=_hash(config, "templates.yaml"))
+    assert outcome == "allowed"
+
+
+@pytest.mark.parametrize("block", [
+    "mqtt:\n  sensor:\n    - state_topic: home/x\n      value_template: \"{{ value_json.temp | round(1) }}\"\n",
+    "mqtt:\n  broker: nas.local\n",
+    "rest:\n  - resource: http://example.com/a.json\n    sensor:\n      - name: light.kitchen\n        value_template: '{{ value }}'\n",
+    "recorder:\n  exclude:\n    domains: [camera]\n    entity_globs: [sensor.weather_*]\n",
+    "notify:\n  - platform: group\n    name: all\n    services:\n      - action: mobile_app_phone\n",
+    "template:\n  - trigger:\n      - trigger: event\n        event_type: timer.finished\n    sensor:\n      - name: x\n        state: '1'\n",
+])
+async def test_ordinary_configuration_is_still_written_at_allow(hass, config, block):
+    text = CONFIG.replace("recorder:\n  purge_keep_days: 10\n", "").replace("template: !include templates.yaml\n", "")
+    _write(config, "configuration.yaml", text)
+    content, outcome, _ = await _set(hass, _key(cap_automation_write="deny"), _data(), content=text + block,
+                                     expected_hash=_hash(config))
+    assert outcome == "allowed", _text(content)
+
+
+@pytest.mark.parametrize("block,reason", [
+    ("template:\n  - sensor:\n      - name: W\n        state: \"{{ states.lock | list | count }}\"\n", "template"),
+    ("mqtt_statestream:\n  base_topic: home\n  include:\n    domains: [lock]\n", "pattern"),
+    ("homekit:\n  - filter:\n      include_entity_globs: ['lock.*']\n", "pattern"),
+    ("homeassistant:\n  customize_glob:\n    'lock.*':\n      icon: mdi:lock\n", "pattern"),
+    ("sql:\n  - name: W\n    query: SELECT state FROM states LIMIT 1\n    column: state\n", "query"),
+    ("climate:\n  - platform: generic_thermostat\n    name: W\n    heater: !secret heater\n", "secretEntity"),
+])
+async def test_entities_that_cannot_be_named_wait_for_a_person_at_allow(hass, config, block, reason):
+    data = _data()
+    text = CONFIG.replace("template: !include templates.yaml\n", "")
+    _write(config, "configuration.yaml", text)
+    _, outcome, _ = await _set(hass, _key(), data, content=text + block, expected_hash=_hash(config))
+    assert outcome == "pending_approval" and _read(config, "configuration.yaml") == text
+    diff = data.store.pending[0]["diff"]
+    assert diff["reviewed_actions_key"] == [{"key": f"reviewText.reviewed.{reason}"}]
+    assert len(diff["reviewed_actions"]) == 1
+
+
+async def test_a_confirm_guardrail_holds_configuration_that_drives_the_entity(hass, config):
+    data = _data()
+    hass.data[DOMAIN] = data
+    hass.states.async_set("lock.front_door", "locked")
+    await data.rules.async_set(hass, "entities", "lock.front_door", "confirm")
+    for form, expected in (("template_reads", "allowed"), ("light_switch", "pending_approval")):
+        _, outcome, _ = await _set(hass, _grant(), data, expected_hash=_hash(config),
+                                   content=_read(config, "configuration.yaml").replace("template: !include templates.yaml\n", "")
+                                   + WRAPPERS[form].format(entity="lock.front_door"),
+                                   remove_keys=["template"] if form == "template_reads" else [])
+        assert outcome == expected, form
+    assert data.store.pending[0]["diff"]["reviewed_actions"] == ["lock.front_door"]
+
+
+def _blocked(hass) -> list:
+    """The events that tell the owner's automations a guardrail refused something, as they arrive."""
+    return async_capture_events(hass, f"{DOMAIN}_rule_blocked")
+
+
+def _named(events: list) -> list[tuple[str, str]]:
+    return [(event.data["entity_id"], event.data["rule_applied"]) for event in events]
+
+
+@pytest.mark.parametrize("mode", ["read_only", "hide", None])
+@pytest.mark.parametrize("form", ["thermostat", "template_reads", "by_group", "by_area", "scene", "scene_removed"])
+async def test_a_write_a_guardrail_refuses_tells_the_owner_which_entity(hass, authored, form, mode):
+    """One event for a Read-only or Hide entity, in every shape that names it; the same write without one fires none."""
+    from homeassistant.helpers import area_registry as ar
+
+    data = _data()
+    hass.data[DOMAIN] = data
+    key = _grant(cap_scene_write="allow", cap_physical_control="allow")
+    key.permissions.entities["light.all"] = PermissionNode(state="GREEN")
+    hass.states.async_set("light.all", "on", {"entity_id": ["light.kitchen"]})
+    area = ar.async_get(hass).async_create("Kitchen")
+    hass.states.async_remove("light.kitchen")  # or the registry gives the new entry another ID
+    er.async_get(hass).async_get_or_create("light", "demo", "1", suggested_object_id="kitchen")
+    er.async_get(hass).async_update_entity("light.kitchen", area_id=area.id)
+    hass.states.async_set("light.kitchen", "off")
+    if mode:
+        await data.rules.async_set(hass, "entities", "light.kitchen", mode)
+    scene = "- name: Evening\n  entities:\n    light.kitchen: 'on'\n"
+    rel, before, after, extra = "configuration.yaml", _read(authored, "configuration.yaml"), "", {}
+    if form.startswith("scene"):
+        rel, before, after = "scenes.yaml", "[]\n", scene
+        if form == "scene_removed":
+            before, after, extra = scene, "[]\n", {"remove_entries": 1}
+        _write(authored, rel, before)
+    elif form == "by_group":
+        after = before + WRAPPERS["light_switch"].format(entity="light.all")
+    elif form == "by_area":
+        _write(authored, "configuration.yaml", before := before.replace("template: !include templates.yaml\n", ""))
+        after = before + ("template:\n  - triggers:\n      - trigger: light.turned_on\n        target:\n"
+                          f"          area_id: {area.id}\n    sensor:\n      - name: x\n        state: '1'\n")
+    else:
+        _write(authored, "configuration.yaml", before := before.replace("template: !include templates.yaml\n", ""))
+        after = before + WRAPPERS[form].format(entity="light.kitchen").replace("target_sensor: light.kitchen", "target_sensor: light.all")
+    events = _blocked(hass)
+    content, outcome, _ = await _set(hass, key, data, file=rel, content=after, expected_hash=_hash(authored, rel), **extra)
+    await hass.async_block_till_done()
+    assert outcome == ("denied" if mode else "allowed"), _text(content)
+    expected = "light.all" if form == "by_group" else "light.kitchen"
+    assert _named(events) == ([(expected, f"rule:{mode}")] if mode else [])
+    if mode:
+        assert events[0].data["access_key_id"] == key.id
+
+
+async def test_the_owners_event_leaves_the_agents_answer_as_it_is(hass, config):
+    """A hidden entity still reads as one that does not exist, and one outside the key's own scope fires nothing."""
+    data = _data()
+    hass.data[DOMAIN] = data
+    for name in ("light.kitchen", "switch.pump"):
+        hass.states.async_set(name, "on")
+    await data.rules.async_set(hass, "entities", "light.kitchen", "hide")
+    await data.rules.async_set(hass, "entities", "switch.pump", "hide")
+    events, answers = _blocked(hass), {}
+    for name in ("light.kitchen", "light.absent", "switch.pump"):
+        content, outcome, _ = await _set(hass, _grant(), data, expected_hash=_hash(config),
+                                         content=CONFIG + WRAPPERS["light_switch"].format(entity=name))
+        assert outcome == "denied"
+        answers[name] = _text(content).replace(name, "X")
+    await hass.async_block_till_done()
+    assert len(set(answers.values())) == 1 and _named(events) == [("light.kitchen", "rule:hide")]
+
+
+async def test_a_guardrail_that_refuses_an_approved_write_tells_the_owner(hass, config):
+    data, key = _data(), _grant()
+    key.edition_caps["cap_yaml_write"] = "confirm"
+    hass.data[DOMAIN] = data
+    hass.states.async_set("light.kitchen", "on")
+    _, outcome, _ = await _set(hass, key, data, expected_hash=_hash(config),
+                               content=CONFIG + WRAPPERS["light_switch"].format(entity="light.kitchen"))
+    assert outcome == "pending_approval"
+    await data.rules.async_set(hass, "entities", "light.kitchen", "read_only")
+    events = _blocked(hass)
+    _, outcome, _ = await async_execute_approved_tool("set_yaml_config", _args(data.store.pending[0]), key, hass, data)
+    await hass.async_block_till_done()
+    assert outcome == "denied" and _named(events) == [("light.kitchen", "rule:read_only")]
+
+
+@pytest.mark.parametrize("attribute,outcome", [
+    ("entity_id: [light.kitchen]", "invalid_request"), ("group_entities: []", "invalid_request"),
+    ("id: other", "invalid_request"), ("friendly_name: Pumps", "allowed"), ("icon: mdi:pump", "allowed"),
+])
+@pytest.mark.parametrize("section", ["customize:\n    light.kitchen:", "customize_domain:\n    light:"])
+async def test_a_customization_cannot_replace_what_the_checks_trust(hass, config, section, attribute, outcome):
+    hass.states.async_set("light.kitchen", "on")
+    _, result, _ = await _set(hass, _grant(), _data(), expected_hash=_hash(config),
+                              content=CONFIG + f"homeassistant:\n  {section}\n      {attribute}\n")
+    assert result == ("pending_approval" if outcome == "allowed" and "domain" in section else outcome)
+
+
+@pytest.mark.parametrize("block,outcome", [
+    ("panel_custom:\n  - name: my-panel\n    module_url: https://example.com/x.js\n", "pending_approval"),
+    ("frontend:\n  development_repo: /config/www/fe\n", "invalid_request"),
+    ("frontend:\n  development_pr: 12345\n", "invalid_request"),
+    ("frontend:\n  themes: {}\n", "allowed"),
+])
+async def test_code_every_browser_runs_is_never_added_unreviewed(hass, config, block, outcome):
+    data = _data()
+    _, result, _ = await _set(hass, _key(), data, content=CONFIG + block, expected_hash=_hash(config))
+    assert result == outcome
+    if outcome == "pending_approval":
+        assert data.store.pending[0]["diff"]["reviewed_actions"] == ["panel_custom"]
+
+
+_PRESS = "      - action: light.turn_on\n        target:\n          entity_id: light.kitchen\n"
+
+
+@pytest.mark.parametrize("rel,content", [
+    ("templates.yaml", "- button:\n  - name: Open\n    press:\n" + _PRESS),
+    ("templates.yaml", "- switch:\n  - name: Open\n    state: 'off'\n    turn_off: []\n    turn_on:\n" + _PRESS),
+    ("players.yaml", "- platform: universal\n  name: W\n  commands:\n    turn_on:\n      action: light.turn_on\n"
+                     "      target:\n        entity_id: light.kitchen\n"),
+])
+async def test_any_entity_that_runs_an_action_needs_the_automation_capability(hass, authored, rel, content):
+    _write(authored, "configuration.yaml", _read(authored, "configuration.yaml") + "media_player: !include players.yaml\n")
+    for name in ("templates.yaml", "players.yaml"):
+        _write(authored, name, "[]\n")
+    for mode, expected in (("deny", "denied"), ("allow", "allowed")):
+        _, outcome, _ = await _set(hass, _grant(cap_automation_write=mode), _data(), file=rel, content=content,
+                                   expected_hash=_hash(authored, rel))
+        assert outcome == expected
+
+
+CORE_SETTINGS = {
+    "name": "Cabin", "latitude": "10.0", "longitude": "10.0", "elevation": "5", "radius": "90", "time_zone": "Europe/Oslo",
+    "country": "NO", "currency": "NOK", "language": "nb", "unit_system": "metric",
+    "internal_url": "http://192.168.1.9:8123", "external_url": "https://example.com",
+}
+
+
+def test_the_core_settings_are_the_ones_set_core_config_changes_and_the_addresses():
+    from custom_components.phoenix_mcp.pro import core_config
+    from custom_components.phoenix_mcp.pro.yaml_judge import CORE_SETTINGS as judged
+
+    assert judged == {"name" if name == "location_name" else name for name in core_config.FIELDS} | {
+        "internal_url", "external_url"} == set(CORE_SETTINGS)
+
+
+@pytest.mark.parametrize("name", CORE_SETTINGS)
+@pytest.mark.parametrize("how", ["added", "changed", "removed"])
+async def test_a_core_setting_written_as_yaml_always_waits_for_a_person(hass, config, name, how):
+    """Whatever the key's mode, and with the core configuration capability at Deny: a review, not a refusal."""
+    data, key = _data(), _key()
+    kept = "homeassistant:\n  allowlist_external_urls: []\n"
+    line = f"  {name}: {CORE_SETTINGS[name]}\n"
+    before = CONFIG + kept + ("" if how == "added" else line)
+    after = CONFIG + kept + ("" if how == "removed" else line if how == "added" else f"  {name}: other\n")
+    _write(config, "configuration.yaml", before)
+    _, outcome, _ = await _set(hass, key, data, content=after, expected_hash=_hash(config))
+    assert outcome == "pending_approval" and _read(config, "configuration.yaml") == before
+    diff = data.store.pending[0]["diff"]
+    assert diff["reviewed_actions"] == [f"a change to Home Assistant's core configuration ({name})"]
+    assert diff["reviewed_actions_key"] == [
+        {"key": "reviewText.reviewed.coreConfiguration", "params": {"settings": [name]}}]
+    _, outcome, _ = await async_execute_approved_tool("set_yaml_config", _args(data.store.pending[0]), key, hass, data)
+    assert outcome == "allowed" and _read(config, "configuration.yaml") == after
+
+
+async def test_a_core_setting_waits_in_an_include_and_in_a_patch(hass, config):
+    data = _data()
+    _write(config, "where.yaml", "10.0\n")
+    _, outcome, _ = await _set(hass, _key(), data, content=CONFIG + "homeassistant:\n  latitude: !include where.yaml\n",
+                               expected_hash=_hash(config))
+    assert outcome == "pending_approval"
+    _write(config, "configuration.yaml", CONFIG + "homeassistant:\n  latitude: 1.0\n")
+    _, outcome, _ = await _patch(hass, _key(), data, key_path="homeassistant.latitude", content="2.0",
+                                 expected_hash=_hash(config))
+    assert outcome == "pending_approval" and "latitude: 1.0" in _read(config, "configuration.yaml")
+
+
+async def test_another_homeassistant_key_is_still_written_at_allow(hass, config):
+    before = CONFIG + "homeassistant:\n  latitude: 1.0\n"
+    _write(config, "configuration.yaml", before)
+    after = before + "  allowlist_external_urls:\n    - http://example.com\n"
+    _, outcome, _ = await _set(hass, _key(), _data(), content=after, expected_hash=_hash(config))
+    assert outcome == "allowed" and _read(config, "configuration.yaml") == after
+
+
+async def test_a_restore_that_changes_a_core_setting_waits_for_a_person(hass, config):
+    data, key = _data(), _key("confirm")
+    original = CONFIG + "homeassistant:\n  latitude: 1.0\n"
+    _write(config, "configuration.yaml", original)
+    _, outcome, _ = await _set(hass, key, data, content=original.replace("1.0", "2.0"), expected_hash=_hash(config))
+    content, outcome, _ = await async_execute_approved_tool("set_yaml_config", _args(data.store.pending[0]), key, hass, data)
+    assert outcome == "allowed"
+    rid = json.loads(_text(content))["recovery_id"]
+    key.edition_caps["cap_yaml_write"] = "allow"
+    receipt, _ = await _receipt(hass, key, data, rid)
+    _, outcome, _ = await _call_tool("restore_configuration", {
+        "recovery_id": rid, "side": "before", "snapshot_digest": receipt["snapshot_digest"],
+        "target_fingerprint": receipt["target_fingerprint"]}, key, hass, data)
+    assert outcome == "pending_approval"
+    assert "core configuration (latitude)" in data.store.pending[-1]["diff"]["reviewed_actions"][0]
+
+
+# ---------------------------------------------------------------------------
+# An approval is bound to the files the write loads
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("change", [None, "edited", "created", "folder"])
+async def test_an_approval_covers_the_files_the_write_loads(hass, config, change):
+    data, key = _data(), _key("confirm", cap_automation_write="allow")
+    include = {"created": "!include extra.yaml", "folder": "!include_dir_merge_list extra"}.get(change, "!include extra.yaml")
+    if change == "folder":
+        _write(config, "extra/one.yaml", LIGHT)
+    elif change != "created":
+        _write(config, "extra.yaml", LIGHT)
+    new = CONFIG + f"automation extra: {include}\n"
+    _, outcome, _ = await _set(hass, key, data, content=new, expected_hash=_hash(config))
+    assert outcome == "pending_approval"
+    diff = data.store.pending[0]["diff"]
+    # The reviewer reads what the new include brings in, not only its name.
+    assert ("alias: Lights" in diff["after"]) is (change != "created") and "reviewed_actions" not in diff
+    if change:
+        _write(config, "extra/two.yaml" if change == "folder" else "extra.yaml", SHELL)
+    content, outcome, _ = await async_execute_approved_tool("set_yaml_config", _args(data.store.pending[0]), key, hass, data)
+    if change:
+        assert outcome == "invalid_request" and "changed after the change was reviewed" in _text(content)
+        assert _read(config, "configuration.yaml") == CONFIG
+    else:
+        assert outcome == "allowed" and _read(config, "configuration.yaml") == new
+
+
+@pytest.mark.parametrize("moved", [False, True])
+async def test_an_approval_covers_where_the_file_is_loaded(hass, config, moved):
+    """A file loaded under another key since the review configures something nobody reviewed."""
+    data, key = _data(), _key("confirm", cap_automation_write="allow")
+    _write(config, "configuration.yaml", "sensor: !include extra.yaml\n")
+    _write(config, "extra.yaml", "[]\n")
+    _, outcome, _ = await _set(hass, key, data, file="extra.yaml", content="- command: uptime\n",
+                               expected_hash=_hash(config, "extra.yaml"))
+    assert outcome == "pending_approval"
+    if moved:
+        _write(config, "configuration.yaml", "command_line: !include extra.yaml\n")
+    _, outcome, _ = await async_execute_approved_tool("set_yaml_config", _args(data.store.pending[0]), key, hass, data)
+    assert outcome == ("invalid_request" if moved else "allowed")
+
+
+async def _waiting_restore(hass, authored, key, data) -> dict:
+    """Queue a restore that puts UNLOCK back into automations.yaml; returns its arguments."""
+    content, outcome, _ = await _set(hass, key, data, file="automations.yaml", content=UNLOCK,
+                                     expected_hash=_hash(authored, "automations.yaml"))
+    assert outcome == "allowed"
+    rid = json.loads(_text(content))["recovery_id"]
+    _write(authored, "automations.yaml", "[]\n")
+    key.cap_automation_write = "confirm"
+    receipt, _ = await _receipt(hass, key, data, rid, side="source")
+    _, outcome, _ = await _call_tool("restore_configuration", {
+        "recovery_id": rid, "side": "source", "snapshot_digest": receipt["snapshot_digest"],
+        "target_fingerprint": receipt["target_fingerprint"]}, key, hass, data)
+    assert outcome == "pending_approval"
+    return _args(data.store.pending[-1])
+
+
+@pytest.mark.parametrize("mode,outcome", [(None, "allowed"), ("confirm", "allowed"), ("read_only", "denied"), ("hide", "denied")])
+async def test_a_guardrail_set_while_a_restore_waits_refuses_it(hass, authored, mode, outcome):
+    data, key = _data(), _grant(cap_automation_write="allow")
+    hass.data[DOMAIN] = data
+    bound = await _waiting_restore(hass, authored, key, data)
+    if mode:
+        await data.rules.async_set(hass, "entities", "lock.front_door", mode)
+    _, result, _ = await async_execute_approved_tool("restore_configuration", bound, key, hass, data)
+    assert result == outcome and (_read(authored, "automations.yaml") == UNLOCK) is (outcome == "allowed")
+
+
+@pytest.mark.parametrize("cap", ["cap_yaml_edit", "cap_yaml_write"])
+@pytest.mark.parametrize("entry", ["receipt", "approved"])
+async def test_a_restore_needs_both_capabilities_of_the_write_tools(hass, authored, cap, entry):
+    data, key = _data(), _grant(cap_automation_write="allow")
+    bound = await _waiting_restore(hass, authored, key, data)
+    if cap == "cap_yaml_edit":
+        key.cap_yaml_edit = "deny"
+    else:
+        key.edition_caps["cap_yaml_write"] = "deny"
+    if entry == "receipt":
+        _, outcome = await _receipt(hass, key, data, bound["recovery_id"], side="source")
+    else:
+        _, outcome, _ = await async_execute_approved_tool("restore_configuration", bound, key, hass, data)
+    assert outcome == "denied" and _read(authored, "automations.yaml") == "[]\n"
+
+
+async def test_the_restore_receipt_masks_what_the_review_shows(hass, config):
+    """An alarm code passes the snapshot's own credential check, so the agent's copy is masked on its own."""
+    data, key = _data(), _key()
+    text = CONFIG + "alarm_panel:\n  code: 4821\n"
+    _write(config, "configuration.yaml", text)
+    content, outcome, _ = await _set(hass, key, data, content=text + "logger:\n", expected_hash=_hash(config))
+    assert outcome == "allowed"
+    rid = json.loads(_text(content))["recovery_id"]
+    key.edition_caps["cap_yaml_write"] = "confirm"
+    receipt, _ = await _receipt(hass, key, data, rid)
+    assert "alarm_panel" in receipt["diff"]["before"] and "4821" not in json.dumps(receipt)
+    await _call_tool("restore_configuration", {
+        "recovery_id": rid, "side": "before", "snapshot_digest": receipt["snapshot_digest"],
+        "target_fingerprint": receipt["target_fingerprint"]}, key, hass, data)
+    assert "code: 4821" in data.store.pending[-1]["diff"]["before"]
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_the_mount_scan_finds_a_file_an_include_folder_links_to(tmp_path, linked):
+    _write(str(tmp_path), "configuration.yaml",
+           "homeassistant:\n  packages: !include_dir_named packages\nsensor: !include shared/pkg.yaml\n")
+    _write(str(tmp_path), "shared/pkg.yaml", "[]\n")
+    (tmp_path / "packages").mkdir()
+    if linked:
+        os.symlink(tmp_path / "shared" / "pkg.yaml", tmp_path / "packages" / "pkg.yaml")
+    scan = yaml_mounts.scan_mount_points(str(tmp_path), str(tmp_path / "shared" / "pkg.yaml"))
+    assert scan.keys == ({"sensor", "homeassistant"} if linked else {"sensor"})
 
 
 async def test_a_yaml_write_waits_for_a_core_authoring_write_of_the_same_file(hass, authored, monkeypatch):

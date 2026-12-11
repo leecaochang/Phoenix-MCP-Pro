@@ -28,10 +28,13 @@ from ..esphome_yaml import (
     DeclaredDevice, _compose, _device_secret_key, _device_secret_path, _scan_scalars, _walk, declared_device,
     redact_esphome_text,
 )
-from ..tool_common import _read_text_capped, _tool_refused_before_write, _tool_uncertain
+from ..policy_engine import Permission, group_member_denied, resolve
+from ..rules_gate import evaluate_service_call, fire_rule_blocked_event, report_refused_entities
+from ..tool_common import _read_text_capped, _tool_error, _tool_refused_before_write, _tool_uncertain
 from ..tools import esphome as esphome_tools
-from ..tools.esphome import _ESPHOME_NOT_FOUND
+from ..tools.esphome import _ESPHOME_DIR, _ESPHOME_NOT_FOUND
 from ..yaml_includes import YamlParseError
+from .esphome_judge import EsphomeJudged, esphome_judge
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -51,6 +54,11 @@ ESPHOME_AUTOMATION_MAX_CHARS = 65_536
 # Catalog and location identifiers as the Builder spells them (sensor.template, on_press, valves.0.x).
 ESPHOME_IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,128}$")
 _ESPHOME_PLACEHOLDER_TEXT = "__PHOENIX_REDACTED__"
+_ESPHOME_ENTITIES_OUT_OF_SCOPE = (
+    "The change makes the device use entities that do not exist or are outside this access key's scope: {names}. A "
+    "device shows the entities it reads and can control the ones it calls, so a file may name only entities this "
+    "access key could read, or write for the ones it controls."
+)
 ESPHOME_NAME_OUT_OF_SCOPE = (
     "An adopted ESPHome device already goes by this name, and this key cannot write to it. Choose another name."
 )
@@ -69,6 +77,39 @@ class EsphomeDraftChecked(NamedTuple):
     after: str
     masked_after: str
     declared: DeclaredDevice | None
+    judged: EsphomeJudged
+
+
+def esphome_judged(hass: HomeAssistant, rel: str, before: str | None, after: str) -> EsphomeJudged:
+    """What a change adds that reaches past the device file. Raises as esphome_judge. Executor only."""
+    return esphome_judge(os.path.join(hass.config.config_dir, _ESPHOME_DIR), rel, before, after)
+
+
+def esphome_reach_refusal(
+    hass: HomeAssistant, access_key: AccessKeyRecord, rel: str, judged: EsphomeJudged,
+) -> tuple[Result | None, list[str]]:
+    """(refusal, what sends the change to a person) for what it reaches past the device file.
+
+    An entity the device reads must be readable by the key and one it controls writable, and the guardrails
+    apply to the second as they do to a call.
+    """
+    resource = f"esphome:{rel}"
+    if judged.refusal is not None:
+        return (_tool_refused_before_write(judged.refusal), "invalid_request", resource), []
+    outside = {name for name in judged.reads if resolve(name, access_key, hass) not in (Permission.READ, Permission.WRITE)}
+    outside |= {name for name in judged.drives if resolve(name, access_key, hass) != Permission.WRITE
+                or group_member_denied(name, access_key, hass)}
+    if outside:
+        report_refused_entities(hass, access_key, sorted(outside))
+        return (_tool_error(_ESPHOME_ENTITIES_OUT_OF_SCOPE.format(names=", ".join(sorted(outside)[:20]))),
+                "denied", resource), []
+    verdict = evaluate_service_call(hass, access_key, sorted(judged.drives))
+    if verdict.blocked:
+        fire_rule_blocked_event(hass, access_key, verdict.blocked)
+        reasons = " ".join(dict.fromkeys(reason for _entity, _rule, reason in verdict.blocked))
+        return (_tool_error(f"This change uses entities the owner's guardrails do not allow. {reasons}"),
+                "denied", resource), []
+    return None, [*judged.reviewed, *verdict.confirm]
 
 
 def esphome_secret_state(hass: HomeAssistant) -> tuple[set[str], set[str] | None]:
@@ -132,6 +173,7 @@ def esphome_draft_check(hass: HomeAssistant, rel: str, before: str, after: str) 
             before, secret_values, packages)
         new_secrets = esphome_secret_names(after) - esphome_secret_names(before)
         declared = declared_device(after)
+        judged = esphome_judged(hass, rel, before, after)
     except (YamlParseError, RecursionError):
         return "The changed file does not parse, so its credentials cannot be located; nothing was written."
     if new_credentials:
@@ -144,7 +186,7 @@ def esphome_draft_check(hass: HomeAssistant, rel: str, before: str, after: str) 
         return ("The change holds a masked value (<redacted>, <redacted-entity> or a __PHOENIX_REDACTED__ "
                 "placeholder), and writing it would replace what it hides. Use the intended value or a !secret "
                 "reference instead.")
-    return EsphomeDraftChecked(after, masked_after, declared)
+    return EsphomeDraftChecked(after, masked_after, declared, judged)
 
 
 def esphome_json_refusal(value: Any, name: str, max_chars: int) -> str | None:
@@ -161,6 +203,16 @@ def esphome_json_refusal(value: Any, name: str, max_chars: int) -> str | None:
     return None
 
 
+def _esphome_write_in_scope(
+    hass: HomeAssistant, access_key: AccessKeyRecord, rel: str, declared: DeclaredDevice | None,
+) -> bool:
+    """Core's write scope for a device file, reporting the entities of its devices that only a guardrail held."""
+    if esphome_tools._esphome_file_in_scope(hass, access_key, rel, write=True, declared=declared):
+        return True
+    esphome_tools._report_refused_file(hass, access_key, rel, declared)
+    return False
+
+
 async def esphome_after_in_scope(
     hass: HomeAssistant, access_key: AccessKeyRecord, rel: str, before: str | None, after: str,
     declared: DeclaredDevice | None,
@@ -168,11 +220,12 @@ async def esphome_after_in_scope(
     """Whether the key may write the file as the change leaves it: every owner the new text names, too.
 
     A change to the file on disk (``before``) that keeps what decides its device is judged by the
-    Device Builder's answer for that file, as core's own file checks are.
+    Device Builder's answer for that file, as core's own file checks are. A refusal tells the owner of an
+    entity only a guardrail held, as theirs does.
     """
     if before is not None:
         declared = await esphome_tools._esphome_draft_declared(hass, access_key, rel, before, after, declared)
-    return esphome_tools._esphome_file_in_scope(hass, access_key, rel, write=True, declared=declared)
+    return _esphome_write_in_scope(hass, access_key, rel, declared)
 
 
 def esphome_new_file_in_scope(hass: HomeAssistant, access_key: AccessKeyRecord, rel: str, name: str) -> bool:
@@ -182,7 +235,7 @@ def esphome_new_file_in_scope(hass: HomeAssistant, access_key: AccessKeyRecord, 
     an adopted device going by that name (its file missing) owns it and must be in write scope.
     """
     declared = declared_device(f"esphome:\n  name: {name}\n")
-    return esphome_tools._esphome_file_in_scope(hass, access_key, rel, write=True, declared=declared)
+    return _esphome_write_in_scope(hass, access_key, rel, declared)
 
 
 async def esphome_builder_dry_run(hass: HomeAssistant, url: str, command: str, args: dict) -> BuilderResult:

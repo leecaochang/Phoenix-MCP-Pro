@@ -163,13 +163,11 @@ def _diff(clean: dict, before: dict) -> dict:
     }
 
 
-def _write_refusal(hass: HomeAssistant, clean: dict, before: dict) -> Result | None:
-    """Why this change cannot be written now: configuration.yaml owns it, or it changes nothing."""
+def _yaml_refusal(hass: HomeAssistant) -> Result | None:
+    """The refusal when configuration.yaml owns the core configuration, else None."""
     # Core's ConfigSource is a StrEnum; YAML is "yaml".
     if hass.config.config_source == "yaml":
         return _tool_refused_before_write(_YAML), "invalid_request", RESOURCE
-    if all(before[name] == clean[name] for name in before):
-        return _tool_refused_before_write(_NOTHING), "invalid_request", RESOURCE
     return None
 
 
@@ -190,9 +188,11 @@ async def _tool_set_core_config(
     clean, error = await _validated(hass, args, api)
     if error:
         return _tool_refused_before_write(error), "invalid_request", tool
-    before = _current(hass, _given(clean))
-    if refusal := _write_refusal(hass, clean, before):
+    if refusal := _yaml_refusal(hass):
         return refusal
+    # A value that is already stored is queued like any other: saying so here would confirm a guess of the
+    # home's location to an agent that may not read it.
+    before = _current(hass, _given(clean))
     args = _bind_reviewed(clean, before)
     # Confirm-only, and review sends an Allow to an administrator as well.
     blocked = await _gate(
@@ -230,8 +230,10 @@ async def _execute_set_core_config(
     before = _current(hass, names)
     if stale := _reviewed_conflict(args, before, SET_CORE_CONFIG):
         return stale[0], stale[1], RESOURCE
-    if refusal := _write_refusal(hass, clean, before):
+    if refusal := _yaml_refusal(hass):
         return refusal
+    if all(before[name] == clean[name] for name in before):
+        return _tool_refused_before_write(_NOTHING), "invalid_request", RESOURCE
     check_request_authority()
     update = api[0]
     try:

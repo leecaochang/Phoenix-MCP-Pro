@@ -36,6 +36,7 @@ from ..tool_common import (
     _tool_success, _tool_uncertain,
 )
 from ..rules import rules_of
+from ..rules_gate import fire_rule_blocked_event
 from ..tool_contracts import handler_arguments
 from ..tools.integrations import _config_entry_action_decision, _config_entry_rule_error, _config_entry_write_error
 from ..ws_dispatch import WsCommandNotDispatchedError, WsDispatchError, async_ws_command
@@ -134,6 +135,22 @@ GUARDRAIL_REFUSAL = ("A guardrail keeps this integration from being changed, so 
                      "Change its guardrail in Guardrails first.")
 
 
+def guardrail_blocked(hass: HomeAssistant, domain: str) -> list[tuple[str, str, str]]:
+    """(entity or config entry, rule, reason) for each part of an integration that Hide or Read-only holds."""
+    rules = rules_of(hass)
+    if rules is None or not rules.has_rules():
+        return []
+    blocked: list[tuple[str, str, str]] = []
+    for entry in _entries(hass, domain):
+        context = config_entry_registry_context(entry.entry_id, hass)
+        entity_ids = sorted(context.entity_ids) if context is not None else []
+        if not entity_ids and rules.own_rule("integrations", entry.domain) in (RULE_HIDE, RULE_READ_ONLY):
+            blocked.append((entry.entry_id, "rule:unresolved_config_entry", GUARDRAIL_REFUSAL))
+        blocked += [(entity_id, f"rule:{mode}", GUARDRAIL_REFUSAL) for entity_id in entity_ids
+                    if (mode := rules.effective(hass, entity_id).mode) in (RULE_HIDE, RULE_READ_ONLY)]
+    return blocked
+
+
 def guardrail_refusal(hass: HomeAssistant, domain: str) -> str | None:
     """Why the owner's guardrails refuse reinstalling ``domain``, without a key: the Health repair's check.
 
@@ -145,19 +162,7 @@ def guardrail_refusal(hass: HomeAssistant, domain: str) -> str | None:
     rules = rules_of(hass)
     if rules is None:
         return None
-    if rules.unreadable is not None:
-        return GUARDRAIL_REFUSAL
-    if not rules.has_rules():
-        return None
-    for entry in _entries(hass, domain):
-        context = config_entry_registry_context(entry.entry_id, hass)
-        entity_ids = sorted(context.entity_ids) if context is not None else []
-        if not entity_ids:
-            if rules.own_rule("integrations", entry.domain) in (RULE_HIDE, RULE_READ_ONLY):
-                return GUARDRAIL_REFUSAL
-        elif any(rules.effective(hass, entity_id).mode in (RULE_HIDE, RULE_READ_ONLY) for entity_id in entity_ids):
-            return GUARDRAIL_REFUSAL
-    return None
+    return GUARDRAIL_REFUSAL if rules.unreadable is not None or guardrail_blocked(hass, domain) else None
 
 
 def _scope(hass: HomeAssistant, data: PhoenixData, access_key: AccessKeyRecord, domain: str
@@ -179,6 +184,7 @@ def _scope(hass: HomeAssistant, data: PhoenixData, access_key: AccessKeyRecord, 
             # No entity to judge: the integration's own guardrail decides, and Confirm is met by the review
             # every reinstall gets (core's generic check refuses any rule but Allow here).
             if (refusal := guardrail_refusal(hass, domain)) is not None:
+                fire_rule_blocked_event(hass, access_key, guardrail_blocked(hass, domain))
                 return {}, (_tool_error(refusal), "denied", domain)
             rules = rules_of(hass)
             fingerprints[entry.entry_id] = f"integration:{(rules.own_rule('integrations', entry.domain) if rules else None) or 'inherit'}"
@@ -187,6 +193,7 @@ def _scope(hass: HomeAssistant, data: PhoenixData, access_key: AccessKeyRecord, 
         if isinstance(resolved, tuple):
             return {}, resolved
         if resolved.decision == "deny":
+            fire_rule_blocked_event(hass, access_key, resolved.blocked)
             return {}, _config_entry_rule_error(entry.entry_id, resolved)
         fingerprints[entry.entry_id] = resolved.fingerprint
     return fingerprints, None

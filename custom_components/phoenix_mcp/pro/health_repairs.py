@@ -12,7 +12,11 @@ missing or unreadable, the Marketplace downloads the installed version again (in
 and Home Assistant loads it at the next restart.
 
 recorder_exclude, group_prune, trusted_networks_remove and remote_code_remove edit one file
-(health_repair_plans); secret_move writes the file and secrets.yaml (health_secret_move). The
+(health_repair_plans); secret_move writes the file and secrets.yaml (health_secret_move).
+resource_remove takes out a dashboard resource whose file is gone or that loads a card another one
+loads: from YAML through health_repair_plans, or a stored one through the core's recoverable resource
+write. The core's own resource tool changes only resources Phoenix created (a Marketplace rule), so
+only this Pro repair, bound to the finding, removes any other. The
 http_bans repair is not offered: Home Assistant moved its web server settings out of YAML, which
 it reads only once and then ignores.
 """
@@ -22,7 +26,9 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 import contextlib
 from dataclasses import dataclass
+import json
 import logging
+import os
 from typing import Any
 
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntryState
@@ -30,20 +36,25 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from ..access_key_store import AccessKeyRecord
+from ..catalog_text import diff_summary_fields
+from ..config_recovery import ConfigurationRecoveryError
 from ..data import PhoenixData
 from ..edition import register_health_finding_fixer, register_health_repair
 from ..edition_types import HealthRepair, HealthRepairFailed
 from ..health.findings import Finding
 from ..health.fixes import security_fix
+from ..health.reference_checks import resource_file, resource_key
 from ..health.frontend_code import OBJECT_KIND as FRONTEND_CODE, PROBLEM as REMOTE_CODE
 from ..health.frontend_code import _module_urls, _own_hosts, _panel_urls, remote_address
 from ..request_authority import AuthorityChangedError, check_request_authority, request_authority
 from ..rules_gate import fire_rule_blocked_event
+from ..helpers import content_hash
 from ..tool_common import _tool_refused_before_write
-from ..ws_dispatch import async_lovelace_resources
+from ..tools.dashboard_resources import ResourcePlan, _recoverable_resource_write, _row, resource_snapshot
+from ..ws_dispatch import WsCommandNotDispatchedError, async_lovelace_resources, validate_ws_payload
 from .health_repair_plans import (
     RECORDER_DEFAULT_KEEP_DAYS, plan_group_prune, plan_recorder_exclude, plan_recorder_keep_days, plan_remote_code_remove,
-    plan_trusted_networks_remove,
+    plan_resource_remove_yaml, plan_trusted_networks_remove,
 )
 from .health_core_settings import ACTION_FIELDS, ISSUE_ACTIONS, can_change_core, plan_core_setting, proposed
 from .health_repair_yaml import RepairRefused
@@ -137,6 +148,84 @@ async def _remote_code_remove(target: str, hass: HomeAssistant, data: Any, findi
     return await hass.async_add_executor_job(plan_remote_code_remove, hass, target, own)
 
 
+def _still_broken(config_dir: str, urls: list[str], url: str) -> bool:
+    """Whether the resource at ``url`` still loads a file that is gone, or a card another resource loads
+    too. Executor only: it looks at the file."""
+    path = resource_file(config_dir, url)
+    if path is not None and not os.path.isfile(path):
+        return True
+    return sum(resource_key(other) == resource_key(url) for other in urls) > 1
+
+
+@dataclass(frozen=True)
+class _StoredResourceRemoval:
+    """One stored dashboard resource deleted through the core's recoverable resource write. Core's own
+    resource tool changes only resources Phoenix created; this repair, bound to a finding that names this
+    resource, may remove any stored one."""
+
+    plan: ResourcePlan
+    url: str
+
+    @property
+    def binding(self) -> str:
+        """The keyed hash of the whole resource list as Review showed it."""
+        return self.plan.binding
+
+    def diff(self) -> dict[str, Any]:
+        return {
+            "kind": "config_diff", **diff_summary_fields("health_repair.resource_remove", url=self.url),
+            "target": {"type": "dashboard_resource", "id": self.plan.key, "label": self.url},
+            "before": json.dumps(self.plan.current, indent=2), "after": None,
+            "preview": {"url": self.url, "restart_required": False},
+        }
+
+    async def apply(self, hass: HomeAssistant, data: PhoenixData, access_key: AccessKeyRecord) -> dict[str, Any]:
+        result = await _recoverable_resource_write(self.plan, access_key, hass, data)
+        if result[1] != "allowed":
+            raise HealthRepairFailed(result)
+        return {"url": self.url, "restart_required": False}
+
+
+async def _resource_remove(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    """A missing or duplicate dashboard resource, by its address: stored (``storage:<url>``, an address
+    Home Assistant keeps once) or in YAML (``yaml:<url>``)."""
+    kind, _, ref = target.partition(":")
+    resources = await async_lovelace_resources(hass)
+    if resources is None or resources.mode != kind:
+        raise RepairRefused("Home Assistant keeps its dashboard resources somewhere else now.")
+    items = [item for item in resources.items if isinstance(item.get("url"), str)]
+    found = [item for item in items if item.get("url") == ref]
+    if len(found) != 1:
+        raise RepairRefused("No dashboard resource is that one any more.")
+    url = str(found[0]["url"])
+    urls = [str(item["url"]) for item in items]
+    if not await hass.async_add_executor_job(_still_broken, hass.config.config_dir, urls, url):
+        raise RepairRefused("Its file is there and no other resource loads the same card, so there is nothing to remove.")
+    if kind == "yaml":
+        return await hass.async_add_executor_job(plan_resource_remove_yaml, hass, url)
+    resource_id = found[0].get("id")
+    if not isinstance(resource_id, str) or not resource_id:
+        raise RepairRefused("Home Assistant gave this resource no ID to remove it by.")
+    payload = {"resource_id": resource_id}
+    try:
+        validate_ws_payload(hass, "lovelace/resources/delete", payload)
+        before = resource_snapshot(items, "id", resource_id)
+    except (WsCommandNotDispatchedError, ConfigurationRecoveryError) as err:
+        raise RepairRefused(str(err)) from None
+    plan = ResourcePlan("delete", "lovelace/resources/delete", payload, "id", resource_id, before, _row(found[0]), None,
+                        content_hash([_row(item) for item in items]))
+    return _StoredResourceRemoval(plan, url)
+
+
+def _duplicate_to_remove(urls: list[str]) -> str | None:
+    """Of two addresses loading one card, the one to remove: the copy outside the store's folder, else the
+    later one. Three or more are left to the administrator."""
+    if len(urls) != 2:
+        return None
+    store = [url for url in urls if url.startswith("/hacsfiles/")]
+    return urls[0] if len(store) == 1 and store[0] == urls[1] else urls[1]
+
+
 @dataclass(frozen=True)
 class _HealthReinstall:
     """A reinstall as a Health repair: Review shows the repository and version, approval runs the install."""
@@ -202,6 +291,7 @@ PLANS: dict[str, Plan] = {
     "trusted_networks_remove": _trusted_networks_remove,
     "secret_move": _secret_move,
     "remote_code_remove": _remote_code_remove,
+    "resource_remove": _resource_remove,
     "reinstall_integration": _reinstall,
     **{action: _core_setting(action) for action in ACTION_FIELDS},
 }
@@ -251,6 +341,15 @@ def _offer(hass: HomeAssistant, finding: Finding) -> tuple[str, str] | None:
         return "secret_move", finding.object_id
     if finding.object_kind == FRONTEND_CODE and finding.problem == REMOTE_CODE and finding.manual == "remote_code_yaml":
         return "remote_code_remove", finding.object_id
+    if finding.section == "references" and finding.problem in ("resource_missing", "resource_duplicate") \
+            and finding.manual in ("remove_resource", "yaml_edit"):
+        url = finding.evidence.get("url") if finding.problem == "resource_missing" else \
+            _duplicate_to_remove([str(item) for item in finding.evidence.get("urls") or []])
+        if not isinstance(url, str) or not url:
+            return None
+        if finding.manual == "yaml_edit":
+            return "resource_remove", f"yaml:{url}"
+        return "resource_remove", f"storage:{url}"
     # Its files are missing or unreadable (health/sections.py): the Marketplace can download them again.
     if finding.problem == "integration_broken" and finding.manual == "reinstall_integration":
         return "reinstall_integration", str(finding.params.get("domain") or "")

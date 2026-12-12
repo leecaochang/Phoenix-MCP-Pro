@@ -118,7 +118,7 @@ EDITION_SPEC = EditionSpec(
     # Settings > Logs can keep every integration's debug records; this capability at Allow reads them.
     debug_wide_read_cap=CAP_DEBUG_READ,
     health_repair_actions=("recorder_exclude", "recorder_keep_days", "group_prune", "trusted_networks_remove", "secret_move",
-                           "remote_code_remove", "core_country", "core_currency", "core_unit_system",
+                           "remote_code_remove", "resource_remove", "core_country", "core_currency", "core_unit_system",
                            "reinstall_integration"),
     health_repair_text=(
         "Phoenix MCP Pro adds recorder_exclude, which adds the entity to the Recorder's excluded entities; "
@@ -126,7 +126,9 @@ EDITION_SPEC = EditionSpec(
         "group_prune, which removes a YAML group's missing members and reloads groups; trusted_networks_remove, "
         "which removes one trusted networks sign-in provider; secret_move, which moves a file's written-in "
         "credentials into secrets.yaml; and remote_code_remove, which removes one address on another site that "
-        "Home Assistant's pages load code from. Each changes only what its finding names; all but group_prune take "
+        "Home Assistant's pages load code from; and resource_remove, which removes one dashboard resource whose file "
+        "is gone or that loads a card another resource loads. Each changes only what its finding names; all but "
+        "group_prune and a stored resource_remove take "
         "effect after a restart. core_country, core_currency and core_unit_system answer Home Assistant's own repairs "
         "for an unset country, a historic currency and the imperial unit system with the one value the home points "
         "to (the time zone's country, the country's currency, US customary units) and take effect at once. "

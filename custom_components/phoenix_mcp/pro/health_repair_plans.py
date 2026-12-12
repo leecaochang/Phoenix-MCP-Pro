@@ -3,7 +3,8 @@
 recorder_exclude adds an entity to ``recorder: exclude: entities:``; recorder_keep_days shortens a
 longer ``recorder: purge_keep_days`` to Home Assistant's default; group_prune removes the members
 of a YAML group that no longer exist; trusted_networks_remove removes one trusted_networks entry
-from ``homeassistant: auth_providers:`` and never leaves no password sign-in; remote_code_remove
+from ``homeassistant: auth_providers:`` and never leaves no password sign-in; resource_remove takes
+out one dashboard resource entry by its exact address; remote_code_remove
 removes one address on another site from ``frontend: extra_module_url`` (or its ES5 sibling),
 ``lovelace: resources`` or ``panel_custom``. Each planner runs in the executor over the files as
 they are now and is given what it needs from the running Home Assistant.
@@ -286,3 +287,27 @@ def plan_remote_code_remove(hass: HomeAssistant, target: str, own_hosts: set[str
                 # The agent reads the result and may run on a cloud model, whose finding masks a home address.
                 result={"source": source, "restart_required": True, "note": _RESTART},
                 version_op="remove", version_subject=subject or domain)
+
+
+# resource_remove (the YAML half) ----------------------------------------------------------------
+
+def plan_resource_remove_yaml(hass: HomeAssistant, url: str) -> Edit:
+    """Remove the one dashboard resource entry in YAML whose address is exactly this one; refused unless
+    exactly one entry has it."""
+    mount = locate_domain(hass, "lovelace")
+    if not mount.present:
+        raise RepairRefused("lovelace is not in configuration.yaml, so this resource is set somewhere a repair "
+                            "cannot edit.")
+    hits = [(path, index, length) for path, index, length, value in _url_entries(mount, "resource") if value == url]
+    if len(hits) != 1:
+        raise RepairRefused("This resource is not written exactly once where a repair can remove it.")
+    path, index, length = hits[0]
+    after = remove_item(mount, mount.text, path, index, length)
+    check_repair_edit(mount, after, frozenset({"lovelace.resources"}))
+    subject = ".".join(str(step) for step in (["lovelace"] if mount.rel != CONFIGURATION_YAML else []) + path)
+    return Edit("resource_remove", f"yaml:{url}", mount.path, mount.rel, mount.text, after,
+                summary_params={"url": url, "file": mount.rel},
+                preview={"url": url, "restart_required": True},
+                result={"url": url, "restart_required": True, "note": _RESTART},
+                version_op="remove", version_subject=subject or "lovelace")
+

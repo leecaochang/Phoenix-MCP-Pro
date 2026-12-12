@@ -18,6 +18,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from homeassistant.auth.providers import auth_provider_from_config
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, DATA_PANELS
+from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.core import HomeAssistant
 from homeassistant.util.file import WriteError
 from homeassistant.helpers import entity_registry as er
@@ -46,6 +47,7 @@ from custom_components.phoenix_mcp.tools.restore import async_restore_configurat
 from custom_components.phoenix_mcp.ws_dispatch import LovelaceResources
 
 ACTIONS = ("recorder_exclude", "recorder_keep_days", "group_prune", "trusted_networks_remove", "secret_move", "remote_code_remove",
+           "resource_remove",
            "core_country", "core_currency", "core_unit_system", "reinstall_integration")
 
 # Approval summaries the core catalog does not carry yet; a no-op once it does.
@@ -648,6 +650,72 @@ async def test_remote_code_stays_manual_when_not_written_exactly_once(hass, conf
     stored = await _offered(hass, data, _finding("core_changes", "frontend_code_remote", "frontend_code", target,
                                                  "remote_code_resource"))
     assert stored.fix is None
+
+
+# resource_remove --------------------------------------------------------------------------------
+
+RESOURCES_YAML = """\
+lovelace:
+  mode: yaml
+  resources:
+    - url: /local/gone-card.js
+      type: module
+    - url: /local/weather-card.js
+      type: module
+"""
+
+
+async def test_resource_remove_takes_a_yaml_resource_whose_file_is_gone(hass, config, data, admin, monkeypatch):
+    monkeypatch.setattr(health_repairs, "async_lovelace_resources", _resources(
+        "yaml", [{"url": "/local/gone-card.js", "type": "module"}, {"url": "/local/weather-card.js", "type": "module"}]))
+    _write(config, "configuration.yaml", RESOURCES_YAML)
+    _write(config, "www/weather-card.js", "x")
+    finding = _finding("references", "resource_missing", "resource", "/local/gone-card.js", "yaml_edit",
+                       evidence={"url": "/local/gone-card.js"})
+    _approval, body = await _repair(hass, data, admin, finding, "resource_remove", "yaml:/local/gone-card.js")
+    assert _read(config, "configuration.yaml") == RESOURCES_YAML.replace(
+        "    - url: /local/gone-card.js\n      type: module\n", "")
+    assert body["restart_required"]
+    # The file still there: nothing to remove.
+    kept = await _offered(hass, data, _finding("references", "resource_missing", "resource", "/local/weather-card.js",
+                                               "yaml_edit", evidence={"url": "/local/weather-card.js"}))
+    assert kept.fix is None and kept.manual == "yaml_edit"
+
+
+@pytest.fixture
+async def stored(hass: HomeAssistant, hass_admin_user, config):
+    """Storage-mode resources: one card loaded from the store's folder and again from www."""
+    assert await async_setup_component(hass, "lovelace", {"lovelace": {}})
+    collection = hass.data[LOVELACE_DATA].resources
+    await collection.async_create_item({"res_type": "module", "url": "/hacsfiles/button-card/button-card.js"})
+    await collection.async_create_item({"res_type": "module", "url": "/local/button-card.js"})
+    return collection
+
+
+async def test_resource_remove_takes_the_stored_copy_outside_the_store(hass, config, data, admin, stored):
+    """A duplicate Phoenix did not create is removed only through this repair, after approval; the copy
+    the store manages stays."""
+    finding = _finding("references", "resource_duplicate", "resource", "duplicate:button-card.js", "remove_resource",
+                       evidence={"urls": ["/hacsfiles/button-card/button-card.js", "/local/button-card.js"]})
+    offered = await _offered(hass, data, finding)
+    assert offered.fix is not None and offered.fix["target"] == "resource_remove:storage:/local/button-card.js"
+    finding = _finding("references", "resource_duplicate", "resource", "duplicate:button-card.js", "remove_resource",
+                       evidence={"urls": ["/hacsfiles/button-card/button-card.js", "/local/button-card.js"]})
+    _approval, body = await _repair(hass, data, admin, finding, "resource_remove", "storage:/local/button-card.js")
+    assert body["restart_required"] is False
+    assert [item["url"] for item in stored.async_items()] == ["/hacsfiles/button-card/button-card.js"]
+    # One copy left, so no duplicate remains to offer a repair for.
+    again = await _offered(hass, data, _finding("references", "resource_duplicate", "resource", "duplicate:button-card.js",
+                                                "remove_resource", evidence={"urls": ["/hacsfiles/button-card/button-card.js",
+                                                                                      "/local/button-card.js"]}))
+    assert again.fix is None
+
+
+def test_of_two_copies_the_one_outside_the_store_goes():
+    assert health_repairs._duplicate_to_remove(["/hacsfiles/a/a.js", "/local/a.js"]) == "/local/a.js"
+    assert health_repairs._duplicate_to_remove(["/local/a.js", "/hacsfiles/a/a.js"]) == "/local/a.js"
+    assert health_repairs._duplicate_to_remove(["/local/a.js", "/local/b/a.js"]) == "/local/b/a.js"
+    assert health_repairs._duplicate_to_remove(["/local/a.js", "/local/b/a.js", "/local/c/a.js"]) is None
 
 
 async def test_remote_code_stays_manual_once_home_assistant_no_longer_loads_it(hass, config, data):

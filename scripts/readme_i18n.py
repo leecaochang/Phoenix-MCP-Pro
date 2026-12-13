@@ -4,7 +4,7 @@ Runs the Phoenix MCP checker (scripts/readme_i18n_stamp.py in the core checkout)
 repository's READMEs, so both editions keep one set of rules: every English block has a
 translated twin stamped from the English it was translated from, the structure matches, and
 URLs, code, numbers and product names stay as in English. The fingerprints live in
-readme_i18n_source_hashes.json beside the READMEs; build_pro.py runs the check first.
+scripts/readme_i18n_source_hashes.json; build_pro.py runs the check first.
 
 Run: python scripts/readme_i18n.py --check --all     verify every translation
      python scripts/readme_i18n.py --all             stamp after reviewing changed translations
@@ -21,7 +21,7 @@ from types import ModuleType
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CORE = ROOT.parent / "phoenix-mcp"
-BASELINE = ROOT / "readme_i18n_source_hashes.json"
+BASELINE = ROOT / "scripts" / "readme_i18n_source_hashes.json"
 
 
 def load_checker(core: Path) -> ModuleType:

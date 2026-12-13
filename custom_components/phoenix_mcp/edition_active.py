@@ -49,7 +49,6 @@ EDITION_SPEC = EditionSpec(
     approval_seeds={
         WRITE_FILE: {"path": "www/sweep.js", "content": "// sweep\n", "expected_hash": ""},
         SET_YAML_CONFIG: {"content": "logger:\n  default: info\n", "expected_hash": ""},
-        SET_CORE_CONFIG: {"location_name": "Sweep home"},
     },
     approval_sweep_exempt={
         PATCH_YAML_CONFIG: "needs the content_hash of a file read in the same Home Assistant run; Pro's own tests approve it",
@@ -63,6 +62,7 @@ EDITION_SPEC = EditionSpec(
         RESTORE_ESPHOME_VERSION: _NEEDS_BUILDER,
         SET_ESPHOME_SECRET: "runs only with the value an approver types; Pro's own tests approve it",
         REINSTALL_INTEGRATION: "needs a Marketplace that installed the integration; Pro's own tests approve it",
+        SET_CORE_CONFIG: "needs Core's config update, which Home Assistant before 2026.12 lacks; Pro's own tests approve it",
     },
     rule_exempt_tools={
         WRITE_FILE: "a text file under www/, themes/ or custom_templates/; it actuates nothing",

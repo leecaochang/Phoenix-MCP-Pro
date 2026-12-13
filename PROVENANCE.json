@@ -74,7 +74,7 @@
     "device_semantics.py": "c5868a11ac40497c2635dceba9d484f1b7b5b5c422aa3f484370065cc594d16b",
     "durable_storage.py": "6180fceef4098440b6d705c3f6ca758bc8c3c2ea1a427169e3820f6261b22b83",
     "edition.py": "c197c2ae09b1796aa13d363b7bbe99b7a851f3a68a74d54183d38398594cdf82",
-    "edition_active.py": "637883972cf0dd2adb35eed4fccd8112625d58e7fc987fe88a954069025d469d",
+    "edition_active.py": "56859c2feffb70831fdfa1e004fe47de4e4417d5cb61a3c6f342b91d8328ae41",
     "edition_types.py": "d30e3635faf04f7452224a316b5d37eebcc01e1814ce267a5c166af2487914ed",
     "entity_commands.py": "5172f79994793ae8943fc5a2d9d585d37706262cffd36781e116975b0427ea72",
     "entity_registration.py": "3ffdb74ebcd4b0bf55004bba44b12bd05bdaba3439507058291915277651db32",

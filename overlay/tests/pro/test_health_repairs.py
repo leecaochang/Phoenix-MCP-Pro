@@ -17,6 +17,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant.auth.providers import auth_provider_from_config
+from homeassistant.components.config import core as config_core
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, DATA_PANELS
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.core import HomeAssistant
@@ -346,6 +347,15 @@ async def test_the_currency_is_the_countrys_one_current_currency(hass, config, c
     assert proposed(hass, "core_currency") == expected
 
 
+# Home Assistant before 2026.12 has no core configuration update, so these repairs are not offered there;
+# test_no_core_setting_is_offered_where_core_has_no_update_for_it covers that case.
+_NEEDS_CORE_UPDATE = pytest.mark.skipif(
+    not hasattr(config_core, "async_update_config") or not hasattr(config_core, "UPDATE_CONFIG_SCHEMA"),
+    reason="this Home Assistant has no config.core.async_update_config",
+)
+
+
+@_NEEDS_CORE_UPDATE
 async def test_home_assistants_country_repair_is_offered_the_time_zones_country(hass, config, data):
     await hass.config.async_set_time_zone("Europe/Berlin")
     finding = await _offered(hass, data, _ha_repair("country_not_configured"))
@@ -361,6 +371,7 @@ async def test_without_one_clear_value_nothing_is_offered(hass, config, data):
     assert (await _offered(hass, data, other)).fix is None
 
 
+@_NEEDS_CORE_UPDATE
 async def test_the_country_repair_sets_it_through_core_after_approval(hass, config, data, admin):
     await hass.config.async_set_time_zone("Europe/Berlin")
     hass.config.country = None
@@ -383,6 +394,7 @@ async def test_no_core_setting_is_offered_where_core_has_no_update_for_it(hass, 
     assert (await _offered(hass, data, _ha_repair("country_not_configured"))).fix is not None
 
 
+@_NEEDS_CORE_UPDATE
 async def test_the_currency_repair_sets_the_current_one(hass, config, data, admin):
     hass.config.country, hass.config.currency = "HR", "HRK"
     _approval, body = await _repair(hass, data, admin, _ha_repair("historic_currency"), "core_currency", "EUR")
@@ -882,6 +894,7 @@ async def test_patch_yaml_config_still_refuses_the_protected_spots(hass, config,
     assert _read(config, "configuration.yaml") == text
 
 
+@_NEEDS_CORE_UPDATE
 async def test_a_core_setting_is_not_changed_once_the_request_lost_its_authority(hass):
     from custom_components.phoenix_mcp.pro import health_core_settings as settings
     from custom_components.phoenix_mcp.request_authority import AuthorityChangedError, execution_guard
@@ -899,6 +912,7 @@ async def test_a_core_setting_is_not_changed_once_the_request_lost_its_authority
     assert hass.config.country == "US"
 
 
+@_NEEDS_CORE_UPDATE
 async def test_a_core_setting_home_assistant_could_not_save_is_not_called_unchanged(hass):
     from custom_components.phoenix_mcp.pro import health_core_settings as settings
 

@@ -264,6 +264,20 @@ async def test_only_the_findings_it_names_are_offered(hass, config, data):
                          "target": "recorder_exclude:sensor.y"} and heavy.manual is None
 
 
+async def test_a_credential_in_the_file_blocks_the_repair_and_the_finding_says_where(hass, config, data):
+    """Phoenix keeps no recovery copy of a file holding a credential, even commented out, so it cannot
+    edit it; the finding names the file and the line, so the administrator can clear it."""
+    _write(config, "configuration.yaml",
+           "default_config:\n\nhomeassistant:\n  name: Home\n#  client_secret: GOCSPX-abcdEFGHijklMNOPqrstUVWX12\n")
+    blocked = await _offered(hass, data, _chatty())
+    assert blocked.fix is None and blocked.manual == "yaml_edit"
+    assert blocked.evidence["repair_blocked"] == {"file": "configuration.yaml", "line": 5}
+    # Without the line, the repair is offered and nothing is said to block it.
+    _write(config, "configuration.yaml", "default_config:\n\nhomeassistant:\n  name: Home\n")
+    offered = await _offered(hass, data, _chatty())
+    assert offered.fix is not None and "repair_blocked" not in offered.evidence
+
+
 # recorder_keep_days ----------------------------------------------------------------------------
 
 LONG = RECORDER.replace("purge_keep_days: 10   # keep ten days", "purge_keep_days: 365   # keep a year")

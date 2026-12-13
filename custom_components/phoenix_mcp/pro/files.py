@@ -94,15 +94,24 @@ def _remove_file(target: str) -> None:
     os.remove(target)
 
 
+class CredentialInFile(ConfigurationRecoveryError):
+    """A file Phoenix may not keep a recovery copy of, because one of its lines holds a credential."""
+
+    def __init__(self, message: str, rel: str, line: int | None) -> None:
+        super().__init__(message)
+        self.rel = rel
+        self.line = line
+
+
 def file_snapshot(rel: str, content: str | None, snapshot_type: str = SNAPSHOT_TYPE) -> dict:
     """The recovery snapshot of one file; refuses text holding a credential, naming its line."""
     if content is not None and redact_secrets_in_text(content, reader=False) != content:
         line = next((number for number, text in enumerate(content.splitlines(), 1)
                      if redact_secrets_in_text(text, reader=False) != text), None)
         where = f" on line {line}" if line else ""
-        raise ConfigurationRecoveryError(
+        raise CredentialInFile(
             f"The file {rel} holds credential-shaped text{where}, so its recovery snapshot cannot be "
-            "kept safely. Move the value to secrets.yaml first.")
+            "kept safely. Move the value to secrets.yaml first.", rel, line)
     return safe_snapshot({
         "snapshot_type": snapshot_type, "schema": 1, "resource_id": rel,
         "exists": content is not None, "content": content,

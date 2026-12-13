@@ -57,7 +57,7 @@ from .health_repair_plans import (
     plan_resource_remove_yaml, plan_trusted_networks_remove,
 )
 from .health_core_settings import ACTION_FIELDS, ISSUE_ACTIONS, can_change_core, plan_core_setting, proposed
-from .health_repair_yaml import RepairRefused
+from .health_repair_yaml import RepairBlocked, RepairRefused
 from .health_secret_move import plan_secret_move
 from .integration_reinstall import Reinstall, ReinstallRefused, guardrail_blocked, guardrail_refusal, plan_reinstall
 
@@ -365,6 +365,10 @@ async def offer_health_repairs(hass: HomeAssistant, data: Any, findings: list[Fi
         action, target = offered
         try:
             await PLANS[action](target, hass, data, finding)
+        except RepairBlocked as exc:
+            # The administrator can clear this one: say which line of which file stops the repair.
+            finding.evidence["repair_blocked"] = {"file": exc.rel, **({"line": exc.line} if exc.line else {})}
+            continue
         except RepairRefused:
             continue
         except Exception:  # one finding's failure leaves it manual and the others still offered

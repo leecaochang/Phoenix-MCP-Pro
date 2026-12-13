@@ -36,7 +36,7 @@ from ..yaml_includes import (
     CONFIGURATION_YAML, TaggedValue, YamlParseError, _resolve_include_path, is_secrets_file, load_tagged_lenient,
 )
 from . import yaml_patch
-from .files import _read_current, _Unreadable, apply_file
+from .files import CredentialInFile, _read_current, _Unreadable, apply_file
 from .yaml_files import RESOURCE_TYPE, SNAPSHOT_TYPE, _as_written, _write_text, yaml_snapshot
 from .yaml_mounts import YAML_PROTECTED_SUBTREES, scan_mount_points
 
@@ -45,6 +45,15 @@ _MISSING = object()
 
 class RepairRefused(Exception):
     """A repair that cannot be made exactly. The message is shown to the agent and quotes no file text."""
+
+
+class RepairBlocked(RepairRefused):
+    """A repair the file itself blocks: a line holding a credential, which the administrator can remove."""
+
+    def __init__(self, message: str, rel: str, line: int | None) -> None:
+        super().__init__(message)
+        self.rel = rel
+        self.line = line
 
 
 class RepairFailed(HealthRepairFailed):
@@ -260,5 +269,7 @@ def check_repair_edit(mount: Mount, after: str, allowed: frozenset[str] = frozen
     try:
         yaml_snapshot(mount.rel, mount.text)
         yaml_snapshot(mount.rel, after)
+    except CredentialInFile as exc:  # names a line, never a value
+        raise RepairBlocked(str(exc), exc.rel, exc.line) from None
     except ConfigurationRecoveryError as exc:  # names a line, never a value
         raise RepairRefused(str(exc)) from None

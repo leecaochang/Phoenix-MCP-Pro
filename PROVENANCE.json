@@ -1,6 +1,6 @@
 {
   "core_repository": "https://github.com/leecaochang/Phoenix-MCP",
-  "core_commit": "7460dc6fe62dde0a8cee9361a5333891730d67b3",
+  "core_commit": "3c4554a713f3e425de769909efe3f33cc61e7397",
   "version": "3.0.0",
   "files": {
     "__init__.py": "f7d70370a45b93b7e4e2d0343a5d439ff9ae969d37dd30f27ff6625c56c5a2a7",
@@ -301,7 +301,7 @@
     "tools/dashboard_search.py": "5eeb24eaa73064ccd469d83b8d29560e7182c0c77c591447eea8543395941a00",
     "tools/detached_call.py": "3ef565dedcbf12c63ba936760f15e0ca5c44058f91716c30f91fc0e3e4f55dd1",
     "tools/discovery.py": "b6861afc6345a31bfc377ab19226110b839abceacf1a2a8dc6380d62b0b44633",
-    "tools/energy.py": "2fe1a3985140ff4c4506804b9ec84efce718afebee11d5735907fb5aff869b5c",
+    "tools/energy.py": "5b28210ae4fa0dbd77835b23684ce1b0bc727b893c7c682846399ddc231f8406",
     "tools/esphome.py": "7c2a78118f1204c05b4867c423e6204ce4796e5d4bfd7fed05ce3b117890d9e9",
     "tools/flow_driver.py": "cfdc250144cd0315cc5fe55705a3160eb28b629f99877ce4ff49f566d5e88585",
     "tools/helper.py": "5c4dc2ecdf46964ae26d68d5f31f4f8b37a938481f0e4d3545c468f0ef7e7010",

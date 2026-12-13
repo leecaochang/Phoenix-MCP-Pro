@@ -49,6 +49,8 @@ DEFAULT_CORE = ROOT.parent / "phoenix-mcp"
 PACKAGE = Path("custom_components/phoenix_mcp")
 PRO_NAME = "Phoenix MCP Pro"
 PRO_URL = "https://github.com/leecaochang/Phoenix-MCP-Pro"
+# Integrations only Pro code imports, which hassfest requires the manifest to name.
+PRO_AFTER_DEPENDENCIES = ("config",)
 # Overlay source > place in the assembled tree. The two edition files are the only replacements;
 # everything else must be new, so the overlay can never silently patch core code.
 # The backend overlay, or the shipped copy of it in a checkout that has none.
@@ -162,6 +164,7 @@ def set_manifest(tree: Path, version: str | None) -> str:
     if not _VERSION.match(version):
         fail(f"version {version!r} is not X.Y.Z or X.Y.Z.N")
     manifest.update(name=PRO_NAME, version=version, documentation=PRO_URL, issue_tracker=f"{PRO_URL}/issues")
+    manifest["after_dependencies"] = sorted({*manifest.get("after_dependencies", []), *PRO_AFTER_DEPENDENCIES})
     path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return version
 

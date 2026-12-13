@@ -1,6 +1,6 @@
 {
   "core_repository": "https://github.com/leecaochang/Phoenix-MCP",
-  "core_commit": "108752faca22d3ba8b125556e64b0111bead21bb",
+  "core_commit": "78b225e46f2c88295046b28f2b820a7eee1262a3",
   "version": "3.0.0",
   "files": {
     "__init__.py": "f7d70370a45b93b7e4e2d0343a5d439ff9ae969d37dd30f27ff6625c56c5a2a7",

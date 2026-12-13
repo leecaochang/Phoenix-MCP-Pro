@@ -1,6 +1,6 @@
 {
   "core_repository": "https://github.com/leecaochang/Phoenix-MCP",
-  "core_commit": "20e07b61c0995b98d6cd2078a2988f9213d30320",
+  "core_commit": "aa0e25521b64925a047078f7ec7973f52f45001b",
   "version": "3.0.0",
   "files": {
     "__init__.py": "f7d70370a45b93b7e4e2d0343a5d439ff9ae969d37dd30f27ff6625c56c5a2a7",
@@ -34,7 +34,7 @@
     "assist_gemini.py": "b3d19fa74aa486283f85683f831cdda277e5cee321e5e5142730892427d707e4",
     "audit.py": "2b4884de777d2a2d82c13f65b0504a6b08e8cf0c0e113760260d5b4d5f3ea68c",
     "authoring_validation.py": "1ffed47cc9dd0dccf2e2c63b1d25a8b37b8ad24f147d78efa2f85f3d2c05bbd0",
-    "automation_refs.py": "89ccced901c90c2b1222afd7f962d7485a81068cfc3bc8240adcbfa313bd544d",
+    "automation_refs.py": "8f6214f32583659db97e41a3a69886a455b3b12663b73a741035e6a5528b41d8",
     "blueprint_inputs.py": "6facfe3799d78c81f004032a5f81a4e5d4287e91fec6913fa974a5cc5095d659",
     "brand/icon.png": "9affd4fc7160cb533623096672b7b83468ff488cad0498e625013838ec6c5908",
     "brand/icon@2x.png": "19e5f19ddf86e9e110d35280ca860584f5bd0f1431b48ceb40ecdae78c46e889",
@@ -300,7 +300,7 @@
     "tools/dashboard_resources.py": "4306517e34ec582ef4665a8c9b53fdc737659dce0ba3d3ec0a4cb325535eeef6",
     "tools/dashboard_search.py": "5eeb24eaa73064ccd469d83b8d29560e7182c0c77c591447eea8543395941a00",
     "tools/detached_call.py": "3ef565dedcbf12c63ba936760f15e0ca5c44058f91716c30f91fc0e3e4f55dd1",
-    "tools/discovery.py": "b6861afc6345a31bfc377ab19226110b839abceacf1a2a8dc6380d62b0b44633",
+    "tools/discovery.py": "7fa04ac8e0a60905be0374688ad472f82c1b623a87471e5cb6d090abae973c4b",
     "tools/energy.py": "5b28210ae4fa0dbd77835b23684ce1b0bc727b893c7c682846399ddc231f8406",
     "tools/esphome.py": "7c2a78118f1204c05b4867c423e6204ce4796e5d4bfd7fed05ce3b117890d9e9",
     "tools/flow_driver.py": "cfdc250144cd0315cc5fe55705a3160eb28b629f99877ce4ff49f566d5e88585",

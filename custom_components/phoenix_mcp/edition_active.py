@@ -82,6 +82,7 @@ EDITION_SPEC = EditionSpec(
         "pro/files.py::_execute_write_file": "frontend.reload_themes after a theme file is written; no entity target",
         "pro/health_core_settings.py::_reload_core_config": "homeassistant.reload_core_config after a Health repair set a core setting; no entity target",
         "pro/health_repairs.py::_reload_groups": "group.reload after a Health repair removed missing group members; no entity target",
+        "pro/health_repairs.py::_reload_core_config": "homeassistant.reload_core_config after a Health repair removed customize entries; no entity target",
     },
     file_writers={
         ("pro.files", "_write_text"): "writes a file under www/, themes/ or custom_templates/ for write_file",
@@ -119,7 +120,7 @@ EDITION_SPEC = EditionSpec(
     debug_wide_read_cap=CAP_DEBUG_READ,
     health_repair_actions=("recorder_exclude", "recorder_keep_days", "group_prune", "trusted_networks_remove", "secret_move",
                            "remote_code_remove", "resource_remove", "core_country", "core_currency", "core_unit_system",
-                           "reinstall_integration"),
+                           "reinstall_integration", "customize_prune", "notify_group_prune"),
     health_repair_text=(
         "Phoenix MCP Pro adds recorder_exclude, which adds the entity to the Recorder's excluded entities; "
         "recorder_keep_days, which shortens a longer recorder purge_keep_days to the 10-day default; "
@@ -133,6 +134,8 @@ EDITION_SPEC = EditionSpec(
         "for an unset country, a historic currency and the imperial unit system with the one value the home points "
         "to (the time zone's country, the country's currency, US customary units) and take effect at once. "
         "reinstall_integration has the Marketplace download an integration's installed version again when its "
-        "files are missing or unreadable; it takes effect after a restart."
+        "files are missing or unreadable; it takes effect after a restart. customize_prune removes customize "
+        "entries for entities that are gone and reloads the core configuration; notify_group_prune removes a legacy "
+        "notify group's members whose notify action is gone and reloads groups."
     ),
 )

@@ -11,8 +11,8 @@ reinstall_integration is no YAML edit: for an integration that cannot set up bec
 missing or unreadable, the Marketplace downloads the installed version again (integration_reinstall),
 and Home Assistant loads it at the next restart.
 
-recorder_exclude, group_prune, trusted_networks_remove and remote_code_remove edit one file
-(health_repair_plans); secret_move writes the file and secrets.yaml (health_secret_move).
+recorder_exclude, group_prune, customize_prune, notify_group_prune, trusted_networks_remove and
+remote_code_remove edit one file (health_repair_plans); secret_move writes the file and secrets.yaml (health_secret_move).
 resource_remove takes out a dashboard resource whose file is gone or that loads a card another one
 loads: from YAML through health_repair_plans, or a stored one through the core's recoverable resource
 write. The core's own resource tool changes only resources Phoenix created (a Marketplace rule), so
@@ -53,7 +53,8 @@ from ..tool_common import _tool_refused_before_write
 from ..tools.dashboard_resources import ResourcePlan, _recoverable_resource_write, _row, resource_snapshot
 from ..ws_dispatch import WsCommandNotDispatchedError, async_lovelace_resources, validate_ws_payload
 from .health_repair_plans import (
-    RECORDER_DEFAULT_KEEP_DAYS, plan_group_prune, plan_recorder_exclude, plan_recorder_keep_days, plan_remote_code_remove,
+    RECORDER_DEFAULT_KEEP_DAYS, plan_customize_prune, plan_group_prune, plan_notify_group_prune, plan_recorder_exclude,
+    plan_recorder_keep_days, plan_remote_code_remove,
     plan_resource_remove_yaml, plan_trusted_networks_remove,
 )
 from .health_core_settings import ACTION_FIELDS, ISSUE_ACTIONS, can_change_core, plan_core_setting, proposed
@@ -104,6 +105,44 @@ async def _group_prune(target: str, hass: HomeAssistant, data: Any, finding: Fin
     named = _named_missing(data, target, finding)
     known = frozenset(hass.states.async_entity_ids()) | frozenset(er.async_get(hass).entities)
     return await hass.async_add_executor_job(plan_group_prune, hass, target, named, known, _reload_groups)
+
+
+def _named_parts(data: Any, problem: str, object_id: str, finding: Finding | None) -> list[str]:
+    """The missing values the open finding of this problem and object names: from the scan, or the stored report."""
+    if finding is not None:
+        return [str(part.get("value")) for part in finding.evidence.get("missing_parts") or [] if isinstance(part, dict)]
+    scan = getattr(getattr(data, "health_store", None), "last_scan", None) or {}
+    for item in scan.get("findings", []):
+        if item.get("problem") == problem and item.get("object_id") == object_id:
+            return [str(part.get("value")) for part in (item.get("evidence") or {}).get("missing_parts") or []
+                    if isinstance(part, dict)]
+    raise RepairRefused("No open finding names this.")
+
+
+async def _reload_core_config(hass: HomeAssistant) -> dict[str, Any]:
+    """Reload the core configuration so customize applies now; a failed reload is reported, not undone."""
+    check_request_authority()
+    try:
+        await hass.services.async_call("homeassistant", "reload_core_config", blocking=True)
+    except AuthorityChangedError:
+        raise
+    except Exception:  # the file is written; Home Assistant applies it at the next reload
+        _LOGGER.warning("The core configuration did not reload after a Health repair", exc_info=True)
+        return {"reloaded": False, "reload_failed": True}
+    return {"reloaded": True}
+
+
+async def _customize_prune(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    named = _named_parts(data, "customize_entity_missing", target, finding)
+    known = frozenset(hass.states.async_entity_ids()) | frozenset(er.async_get(hass).entities)
+    return await hass.async_add_executor_job(plan_customize_prune, hass, named, known, _reload_core_config)
+
+
+async def _notify_group_prune(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    named = _named_parts(data, "notify_group_member_missing", f"notify.{target}", finding)
+    actions = frozenset(hass.services.async_services_for_domain("notify"))
+    # Legacy notify groups are a group platform, so reloading groups reloads them.
+    return await hass.async_add_executor_job(plan_notify_group_prune, hass, target, named, actions, _reload_groups)
 
 
 async def _trusted_networks_remove(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
@@ -288,6 +327,8 @@ PLANS: dict[str, Plan] = {
     "recorder_exclude": _recorder_exclude,
     "recorder_keep_days": _recorder_keep_days,
     "group_prune": _group_prune,
+    "customize_prune": _customize_prune,
+    "notify_group_prune": _notify_group_prune,
     "trusted_networks_remove": _trusted_networks_remove,
     "secret_move": _secret_move,
     "remote_code_remove": _remote_code_remove,
@@ -335,6 +376,10 @@ def _offer(hass: HomeAssistant, finding: Finding) -> tuple[str, str] | None:
         return "recorder_keep_days", str(RECORDER_DEFAULT_KEEP_DAYS)
     if finding.section == "references" and finding.object_kind == "group" and finding.manual == "yaml_edit":
         return "group_prune", finding.object_id
+    if finding.problem == "customize_entity_missing" and finding.manual == "yaml_edit":
+        return "customize_prune", finding.object_id
+    if finding.problem == "notify_group_member_missing" and finding.manual == "yaml_edit":
+        return "notify_group_prune", finding.object_id.removeprefix("notify.")
     if finding.problem == "exposure_trusted_networks" and finding.manual == "yaml_edit":
         return "trusted_networks_remove", finding.object_id
     if finding.problem in ("secret_in_yaml", "secret_in_url") and finding.manual == "use_secrets":

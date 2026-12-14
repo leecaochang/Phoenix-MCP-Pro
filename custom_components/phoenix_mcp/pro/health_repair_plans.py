@@ -6,8 +6,10 @@ of a YAML group that no longer exist; trusted_networks_remove removes one truste
 from ``homeassistant: auth_providers:`` and never leaves no password sign-in; resource_remove takes
 out one dashboard resource entry by its exact address; remote_code_remove
 removes one address on another site from ``frontend: extra_module_url`` (or its ES5 sibling),
-``lovelace: resources`` or ``panel_custom``. Each planner runs in the executor over the files as
-they are now and is given what it needs from the running Home Assistant.
+``lovelace: resources`` or ``panel_custom``; customize_prune removes ``homeassistant: customize:``
+entries for entities that are gone; notify_group_prune removes the members of a legacy notify group
+whose notify action is gone. Each planner runs in the executor over the files as they are now and is
+given what it needs from the running Home Assistant.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from collections.abc import Callable, Collection
 from typing import Any
 
 from homeassistant.core import HomeAssistant, valid_entity_id
+from homeassistant.util import slugify
 from homeassistant.helpers.entityfilter import INCLUDE_EXCLUDE_BASE_FILTER_SCHEMA, convert_include_exclude_filter
 
 from ..health.frontend_code import remote_address
@@ -195,6 +198,79 @@ def plan_group_prune(hass: HomeAssistant, group_id: str, named: Collection[str],
                 preview={"group": group_id, "removed": removed, "kept": len(kept)},
                 result={"group": group_id, "removed_members": removed},
                 version_op=op, version_subject=f"group.{group_id}", after_write=after_write)
+
+
+# customize_prune -------------------------------------------------------------------------------
+
+def plan_customize_prune(hass: HomeAssistant, named: Collection[str], known: Collection[str],
+                         after_write: Callable[..., Any] | None = None) -> Edit:
+    """Remove the customize entries a finding names that still name no entity; the whole key when none is left."""
+    mount = locate_domain(hass, "homeassistant")
+    core = mount.value()
+    customize = core.get("customize") if mount.present and isinstance(core, dict) else None
+    if not isinstance(customize, dict):
+        raise RepairRefused("customize is not written in configuration.yaml or the file homeassistant loads.")
+    wanted = {item.lower() for item in named}
+    gone = [key for key in customize if isinstance(key, str) and key.lower() in wanted and key.lower() not in known]
+    if not gone:
+        raise RepairRefused("None of the entries this finding names is gone any more.")
+    path = [*mount.prefix, "customize"]
+    after = mount.text
+    if len(gone) == len(customize):
+        after = patch_repair_text(after, "remove", path)
+    else:
+        for key in gone:
+            after = patch_repair_text(after, "remove", [*path, key])
+    check_repair_edit(mount, after)
+    return Edit("customize_prune", "customize", mount.path, mount.rel, mount.text, after,
+                summary_params={"count": len(gone), "file": mount.rel}, preview={"removed": gone},
+                result={"removed_entries": gone}, version_op="remove", version_subject="homeassistant.customize",
+                after_write=after_write)
+
+
+# notify_group_prune ----------------------------------------------------------------------------
+
+def _member_action(member: Any) -> str | None:
+    """The notify action a group member names: ``action``, or ``service`` as older files write it."""
+    if not isinstance(member, dict):
+        return None
+    value = member.get("action", member.get("service"))
+    return value if isinstance(value, str) and value else None
+
+
+def plan_notify_group_prune(hass: HomeAssistant, name: str, named: Collection[str], actions: Collection[str],
+                            after_write: Callable[..., Any] | None = None) -> Edit:
+    """Remove the members of legacy notify group ``notify.<name>`` whose notify action the finding names and
+    that is still gone; never every member."""
+    mount = locate_domain(hass, "notify")
+    entries = mount.value()
+    if not mount.present or not isinstance(entries, list):
+        raise RepairRefused("notify is not written as a list in configuration.yaml or the file notify loads.")
+    matches = [index for index, entry in enumerate(entries) if isinstance(entry, dict)
+               and entry.get("platform") == "group" and slugify(str(entry.get("name") or "")) == name]
+    if len(matches) != 1:
+        raise RepairRefused("This notify group is not written exactly once in configuration.yaml or the file notify loads.")
+    index = matches[0]
+    members = entries[index].get("services")
+    if not isinstance(members, list):
+        raise RepairRefused("This notify group's members are not a list.")
+    wanted = {item.removeprefix("notify.") for item in named}
+    gone = [position for position, member in enumerate(members)
+            if (action := _member_action(member)) in wanted and action not in actions]
+    if not gone:
+        raise RepairRefused("None of the members this finding names is gone any more.")
+    if len(gone) == len(members):
+        raise RepairRefused("Every member of this group is gone; remove the group by hand.")
+    after = mount.text
+    for position in reversed(gone):
+        after = patch_repair_text(after, "remove", [*mount.prefix, index, "services", position])
+    check_repair_edit(mount, after)
+    removed = [f"notify.{_member_action(members[position])}" for position in gone]
+    return Edit("notify_group_prune", name, mount.path, mount.rel, mount.text, after,
+                summary_params={"group": f"notify.{name}", "count": len(removed), "file": mount.rel},
+                preview={"group": f"notify.{name}", "removed": removed, "kept": len(members) - len(removed)},
+                result={"group": f"notify.{name}", "removed_members": removed},
+                version_op="remove", version_subject=f"notify.{name}", after_write=after_write)
 
 
 # trusted_networks_remove -----------------------------------------------------------------------

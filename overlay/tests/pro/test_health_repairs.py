@@ -49,7 +49,8 @@ from custom_components.phoenix_mcp.ws_dispatch import LovelaceResources
 
 ACTIONS = ("recorder_exclude", "recorder_keep_days", "group_prune", "trusted_networks_remove", "secret_move", "remote_code_remove",
            "resource_remove",
-           "core_country", "core_currency", "core_unit_system", "reinstall_integration")
+           "core_country", "core_currency", "core_unit_system", "reinstall_integration", "customize_prune",
+           "notify_group_prune")
 
 # Approval summaries the core catalog does not carry yet; a no-op once it does.
 _SUMMARIES = {
@@ -533,6 +534,84 @@ async def test_group_prune_stays_manual_when_nothing_or_everything_is_missing(ha
     with pytest.raises(health_repair_yaml.RepairRefused, match="Every member"):
         await hass.async_add_executor_job(health_repairs.plan_group_prune, hass, "downstairs",
                                           ["light.kitchen", "light.gone", "light.hall", "light.lost"], frozenset())
+
+
+# customize_prune -------------------------------------------------------------------------------
+
+CUSTOMIZE = """\
+homeassistant:
+  name: Home
+  customize:
+    light.porch:
+      friendly_name: Porch  # kept
+    light.old_lamp:
+      icon: mdi:lamp
+    sensor.gone_meter:
+      hidden: true
+"""
+
+
+def _customize(missing: list[str]) -> Finding:
+    return _finding("references", "customize_entity_missing", "system", "customize", "yaml_edit",
+                    evidence={"missing_parts": [{"field": "customize", "value": item} for item in missing]})
+
+
+async def test_customize_prune_removes_only_the_named_gone_entries_and_reloads(hass, config, data, admin):
+    await async_setup_component(hass, "homeassistant", {})
+    _write(config, "configuration.yaml", CUSTOMIZE)
+    hass.states.async_set("light.porch", "on")
+    # sensor.gone_meter is gone too, but this finding does not name it, so it stays.
+    approval, body = await _repair(hass, data, admin, _customize(["light.old_lamp"]), "customize_prune", "customize")
+    assert _read(config, "configuration.yaml") == CUSTOMIZE.replace("    light.old_lamp:\n      icon: mdi:lamp\n", "")
+    assert body["removed_entries"] == ["light.old_lamp"] and body["reloaded"] is True
+    assert approval["diff"]["preview"]["removed"] == ["light.old_lamp"]
+
+
+async def test_customize_prune_stays_manual_when_the_entity_is_back_or_customize_is_elsewhere(hass, config, data):
+    _write(config, "configuration.yaml", CUSTOMIZE)
+    hass.states.async_set("light.old_lamp", "on")
+    assert (await _offered(hass, data, _customize(["light.old_lamp"]))).fix is None
+    _write(config, "configuration.yaml", "homeassistant:\n  customize: !include customize.yaml\n")
+    _write(config, "customize.yaml", "sensor.gone_meter:\n  hidden: true\n")
+    assert (await _offered(hass, data, _customize(["sensor.gone_meter"]))).fix is None
+
+
+# notify_group_prune ----------------------------------------------------------------------------
+
+NOTIFY = """\
+notify:
+  - platform: group
+    name: Family
+    services:
+      - action: phone
+      - action: old_tablet  # sold
+      - service: kitchen_speaker
+"""
+
+
+def _notify(missing: list[str]) -> Finding:
+    return _finding("references", "notify_group_member_missing", "service", "notify.family", "yaml_edit",
+                    evidence={"missing_parts": [{"field": "services", "value": f"notify.{item}"} for item in missing]})
+
+
+async def test_notify_group_prune_removes_the_named_gone_members_and_reloads_groups(hass, config, data, admin):
+    await async_setup_component(hass, "group", {})
+    _write(config, "configuration.yaml", NOTIFY)
+    hass.services.async_register("notify", "phone", lambda call: None)
+    approval, body = await _repair(hass, data, admin, _notify(["old_tablet", "kitchen_speaker"]),
+                                   "notify_group_prune", "family")
+    assert _read(config, "configuration.yaml") == NOTIFY.replace("      - action: old_tablet  # sold\n", "").replace(
+        "      - service: kitchen_speaker\n", "")
+    assert body["removed_members"] == ["notify.old_tablet", "notify.kitchen_speaker"]
+    assert approval["diff"]["preview"]["kept"] == 1
+
+
+async def test_notify_group_prune_never_empties_a_group(hass, config, data):
+    _write(config, "configuration.yaml", NOTIFY)
+    assert (await _offered(hass, data, _notify(["phone", "old_tablet", "kitchen_speaker"]))).fix is None
+    with pytest.raises(health_repair_yaml.RepairRefused, match="Every member"):
+        await hass.async_add_executor_job(health_repairs.plan_notify_group_prune, hass, "family",
+                                          ["notify.phone", "notify.old_tablet", "notify.kitchen_speaker"], frozenset())
 
 
 # trusted_networks_remove -----------------------------------------------------------------------

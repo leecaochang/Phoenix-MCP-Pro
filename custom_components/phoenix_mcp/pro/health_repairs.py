@@ -54,7 +54,7 @@ from ..tools.dashboard_resources import ResourcePlan, _recoverable_resource_writ
 from ..ws_dispatch import WsCommandNotDispatchedError, async_lovelace_resources, validate_ws_payload
 from .health_repair_plans import (
     RECORDER_DEFAULT_KEEP_DAYS, plan_alert_prune, plan_customize_prune, plan_group_prune, plan_helper_source_prune,
-    plan_notify_group_prune, plan_recorder_exclude,
+    plan_notify_group_prune, plan_recorder_exclude, plan_template_spots,
     plan_recorder_keep_days, plan_remote_code_remove,
     plan_resource_remove_yaml, plan_trusted_networks_remove,
 )
@@ -431,9 +431,41 @@ def _offer(hass: HomeAssistant, finding: Finding) -> tuple[str, str] | None:
     return None
 
 
+def _template_spots(finding: Finding) -> list[str]:
+    """Where in its YAML template entry a finding's broken reference or template text sits."""
+    evidence = finding.evidence
+    return [str(item.get("path")) for key in ("refs", "spots") for item in evidence.get(key) or []
+            if isinstance(item, dict) and isinstance(item.get("path"), str)]
+
+
+async def _offer_template_fix(hass: HomeAssistant, finding: Finding) -> None:
+    """A YAML template entry's finding becomes an agent fix of exactly its spots, when they can be found."""
+    spots = _template_spots(finding)
+    if not spots or finding.object_kind != "template" or finding.manual != "yaml_edit" or finding.fix is not None:
+        return
+    entry = er.async_get(hass).async_get(finding.object_id)
+    unique_id = entry.unique_id if entry is not None and entry.platform == "template" else None
+    try:
+        rel, paths = await hass.async_add_executor_job(plan_template_spots, hass, finding.object_id, unique_id, spots)
+    except RepairBlocked as exc:
+        finding.evidence["repair_blocked"] = {"file": exc.rel, **({"line": exc.line} if exc.line else {})}
+        return
+    except RepairRefused:
+        return
+    finding.fix = {"kind": "edit_yaml_template", "tool": "patch_yaml_config", "target": rel, "paths": paths,
+                   "manual": "yaml_edit"}
+    finding.manual = None
+
+
 async def offer_health_repairs(hass: HomeAssistant, data: Any, findings: list[Finding]) -> None:
     """Give each finding a repair can fix exactly its fix; the rest keep their manual step. Changes nothing."""
     for finding in findings:
+        if finding.object_kind == "template" and not finding.agent_hidden:
+            try:
+                await _offer_template_fix(hass, finding)
+            except Exception:  # one finding's failure leaves it manual and the others still offered
+                _LOGGER.warning("Could not check the template fix for a Health finding", exc_info=True)
+            continue
         offered = _offer(hass, finding)
         if offered is None or not offered[1] or len(offered[1]) > _TARGET_MAX:
             continue

@@ -16,6 +16,8 @@ given what it needs from the running Home Assistant.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection
+import json
+import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant, valid_entity_id
@@ -374,6 +376,85 @@ def plan_helper_source_prune(hass: HomeAssistant, entity_id: str, registered: tu
                 result={"helper": entity_id, "removed_sources": removed},
                 version_op=op, version_subject=entity_id,
                 after_write=None if after_write is None else (lambda hass: after_write(hass, platform)))
+
+
+# YAML template entries -------------------------------------------------------------------------
+
+# Keys of a template entry that hold its trigger and actions, not the entities it makes. A spot under one
+# stays a hand edit: what an action names it can drive, which needs every such entity in the key's write
+# scope, wider than a Health grant reaches.
+_TEMPLATE_LOGIC_KEYS = frozenset({"trigger", "triggers", "condition", "conditions", "action", "actions", "variables"})
+_SPOT_STEP = re.compile(r"([^.\[\]]+)|\[(\d+)\]")
+
+
+def _spot_steps(spot: str) -> list[str | int] | None:
+    """A finding's ``config.a[0].b`` spot as YAML path steps inside the entry, or None."""
+    if not spot.startswith("config."):
+        return None
+    rest = spot.removeprefix("config.")
+    steps: list[str | int] = []
+    position = 0
+    for match in _SPOT_STEP.finditer(rest):
+        if match.start() != position and rest[position:match.start()] != ".":
+            return None
+        steps.append(match.group(1) if match.group(1) is not None else int(match.group(2)))
+        position = match.end()
+    return steps if steps and position == len(rest) else None
+
+
+def _entry_makes(entry: dict, entity_id: str, unique_id: str | None) -> bool:
+    """Whether a template entry makes ``entity_id``: by the unique id the registry holds, else by name."""
+    domain, _, object_id = entity_id.partition(".")
+    items = entry.get(domain)
+    top = entry.get("unique_id")
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        own = item.get("unique_id")
+        if unique_id is not None and isinstance(own, str) and unique_id in (own, f"{top}-{own}"):
+            return True
+        if unique_id is None and slugify(str(item.get("name") or "")) == object_id:
+            return True
+    return False
+
+
+def plan_template_spots(hass: HomeAssistant, entity_id: str, unique_id: str | None,
+                        spots: Collection[str]) -> tuple[str, list[str]]:
+    """The file and the YAML paths of a template entry's spots that hold text, for an agent fix of them.
+
+    Refused unless the entry is written exactly once in configuration.yaml or the one file template loads,
+    and every spot is a text value in the definition of an entity it makes, never under its triggers,
+    conditions, actions or variables: a fix may only set text at these paths."""
+    mount = locate_domain(hass, "template")
+    entries = mount.value()
+    if not mount.present or not isinstance(entries, list):
+        raise RepairRefused("template is not written as a list in configuration.yaml or the file template loads.")
+    matches = [index for index, entry in enumerate(entries) if isinstance(entry, dict)
+               and _entry_makes(entry, entity_id, unique_id)]
+    if len(matches) != 1:
+        raise RepairRefused("This template entity is not written exactly once in configuration.yaml or the file "
+                            "template loads.")
+    index = matches[0]
+    paths: list[str] = []
+    for spot in spots:
+        steps = _spot_steps(spot)
+        node: Any = entries[index]
+        for step in steps or []:
+            if isinstance(step, int) and isinstance(node, list) and step < len(node):
+                node = node[step]
+            elif isinstance(step, str) and isinstance(node, dict) and step in node:
+                node = node[step]
+            else:
+                node = None
+        if steps is None or not isinstance(node, str):
+            raise RepairRefused("A spot this finding names is not plain text in the file, so it needs a hand edit.")
+        if steps[0] in _TEMPLATE_LOGIC_KEYS:
+            raise RepairRefused("A spot this finding names is in the entry's triggers, conditions or actions, which "
+                                "a Health fix does not change.")
+        paths.append(json.dumps([*mount.prefix, index, *steps]))
+    if not paths:
+        raise RepairRefused("This finding names no spot in the entry.")
+    return mount.rel, paths
 
 
 # trusted_networks_remove -----------------------------------------------------------------------

@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import hmac
 import json
+import logging
 import os
 from collections.abc import Mapping
 from typing import Any
@@ -35,7 +36,8 @@ from ..data import PhoenixData
 from ..esphome_yaml import mask_yaml_text
 from ..policy_engine import Permission, group_member_denied, resolve
 from ..redaction import entity_domains, entity_exists
-from ..request_authority import write_boundary
+from ..access_key_store import is_health
+from ..request_authority import AuthorityChangedError, check_request_authority, write_boundary
 from ..rules_gate import (
     authored_guardrails, evaluate_service_call, fire_rule_blocked_event, item_guardrail, report_refused_entities,
 )
@@ -659,6 +661,23 @@ async def _tool_patch_yaml_config(
 
 
 @write_boundary
+async def _reload_health_templates(hass: HomeAssistant) -> dict[str, Any]:
+    """Reload YAML templates after a Health grant's approved patch, the only patch it can make (a template
+    entry's spot, health/fixes.py edit_yaml_template); a failed reload is reported, not undone."""
+    if not hass.services.has_service("template", "reload"):
+        return {"reloaded": False}
+    check_request_authority()
+    try:
+        await hass.services.async_call("template", "reload", blocking=True)
+    except AuthorityChangedError:
+        raise
+    except Exception:  # noqa: BLE001 - the file is written; Home Assistant applies it at the next reload
+        logging.getLogger(__name__).warning("Templates did not reload after a Health fix", exc_info=True)
+        return {"reloaded": False, "reload_failed": True}
+    return {"reloaded": True}
+
+
+@write_boundary
 async def _execute_patch_yaml_config(
     args: dict, access_key: AccessKeyRecord, hass: HomeAssistant, data: PhoenixData,
 ) -> tuple[dict, str, str]:
@@ -696,7 +715,8 @@ async def _execute_patch_yaml_config(
         before=_version_content_payload(before, path=rel), after=_version_content_payload(content, path=rel),
         alias=rel, summary=version_summary_fields(f"patch.{op}", subject=addressed),
     )
+    reload = await _reload_health_templates(hass) if is_health(access_key) else {}
     return _result({
         "path": rel, "key": addressed, "op": op, "bytes_written": body["bytes_written"],
-        "recovery_id": body["recovery_id"], "content_hash": _file_change_hash(content),
+        "recovery_id": body["recovery_id"], "content_hash": _file_change_hash(content), **reload,
     }, rel)

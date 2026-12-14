@@ -81,6 +81,7 @@ EDITION_SPEC = EditionSpec(
     rule_exempt_actuators={
         "pro/files.py::_execute_write_file": "frontend.reload_themes after a theme file is written; no entity target",
         "pro/health_core_settings.py::_reload_core_config": "homeassistant.reload_core_config after a Health repair set a core setting; no entity target",
+        "pro/yaml_files.py::_reload_health_templates": "template.reload after a Health grant's approved patch of a YAML template entry; no entity target",
         "pro/health_repairs.py::_reload_domain": "<integration>.reload (group, min_max) after a Health repair removed missing group members or helper sources; no entity target",
         "pro/health_repairs.py::_reload_core_config": "homeassistant.reload_core_config after a Health repair removed customize entries; no entity target",
     },

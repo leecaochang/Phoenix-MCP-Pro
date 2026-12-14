@@ -723,6 +723,80 @@ async def test_helper_source_prune_leaves_a_single_source_or_every_source_gone_t
     assert (await _offered(hass, data, yaml_only)).fix is None
 
 
+# YAML template entries (an agent fix through patch_yaml_config) --------------------------------
+
+TEMPLATES = """\
+template:
+  - triggers:
+      - trigger: time
+        at: "06:00:00"
+    actions:
+      - action: homeassistant.turn_on
+        target:
+          area_id: herb_garden
+    sensor:
+      - name: Garden Morning Check
+        unique_id: garden_morning_check
+        state: "{{ state('sensor.shed_temperature') }}"
+"""
+_STATE_SPOT = ["template", 0, "sensor", 0, "state"]
+
+
+def _template_state() -> Finding:
+    return _finding("templates", "template_unknown_function", "template", "sensor.garden_morning_check", "yaml_edit",
+                    evidence={"spots": [{"path": "config.sensor[0].state", "how": "no_function", "names": ["state"]}]})
+
+
+def _template_area(spot: str = "config.actions[0].target.area_id") -> Finding:
+    return _finding("references", "references_missing_ids", "template", "sensor.garden_morning_check", "yaml_edit",
+                    evidence={"refs": [{"path": spot, "kind": "area", "id": "herb_garden"}]})
+
+
+def _patch(content: str, address: list, expected: str) -> dict:
+    return {"file": "configuration.yaml", "address": {"kind": "path", "value": address},
+            "change": {"kind": "set", "content": content}, "expected_hash": expected}
+
+
+async def test_a_yaml_template_finding_offers_an_agent_fix_of_its_own_text(hass, config, data):
+    """The text of an entity it makes, yes; a spot in its actions stays a hand edit, since what an action names
+    it can drive, beyond a Health grant's write scope. So does a spot that is not text, or an unknown entity."""
+    _write(config, "configuration.yaml", TEMPLATES)
+    finding = await _offered(hass, data, _template_state())
+    assert finding.fix == {"kind": "edit_yaml_template", "tool": "patch_yaml_config", "target": "configuration.yaml",
+                           "paths": [json.dumps(_STATE_SPOT)], "manual": "yaml_edit"}
+    assert finding.manual is None
+    assert (await _offered(hass, data, _template_area())).fix is None
+    assert (await _offered(hass, data, _template_area("config.sensor[0]"))).fix is None
+    other = _finding("templates", "template_unknown_function", "template", "sensor.other", "yaml_edit",
+                     evidence={"spots": [{"path": "config.sensor[0].state"}]})
+    assert (await _offered(hass, data, other)).fix is None
+
+
+async def test_a_health_grant_patches_only_the_template_text_and_templates_reload(hass, config, data, admin):
+    """Through the real dispatcher: the read the patch needs, the approved patch, the reload; another spot of
+    the same entry, or a value that is not text, is refused before anything is queued."""
+    _write(config, "configuration.yaml", TEMPLATES)
+    hass.states.async_set("sensor.shed_temperature", "12")
+    reloads = []
+    hass.services.async_register("template", "reload", lambda call: reloads.append(call.domain))
+    key = await _grant(hass, data, admin, await _offered(hass, data, _template_state()))
+    read, outcome, _ = await _call_tool("get_yaml_config", {"file": "configuration.yaml"}, key, hass, data)
+    assert outcome == "allowed", read
+    expected = json.loads(_text(read))["content_hash"]
+    fixed = "\"{{ states('sensor.shed_temperature') }}\""
+    for refused in (_patch("herb_bed", ["template", 0, "actions", 0, "target", "area_id"], expected),
+                    _patch("{action: lock.unlock}", _STATE_SPOT, expected)):
+        result, outcome, _ = await _call_tool("patch_yaml_config", refused, key, hass, data)
+        assert outcome == "denied" and "own fix" in _text(result), result
+    result, outcome, _ = await _call_tool("patch_yaml_config", _patch(fixed, _STATE_SPOT, expected), key, hass, data)
+    assert outcome == "pending_approval", result
+    approval = data.store.get_pending_approvals()[-1]
+    result, outcome, _ = await async_execute_approved_tool("patch_yaml_config", approval["args"], key, hass, data)
+    assert outcome == "allowed", result
+    assert _read(config, "configuration.yaml") == TEMPLATES.replace("state('sensor", "states('sensor")
+    assert json.loads(_text(result))["reloaded"] is True and reloads == ["template"]
+
+
 # trusted_networks_remove -----------------------------------------------------------------------
 
 CORE = """\

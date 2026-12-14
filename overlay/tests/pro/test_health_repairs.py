@@ -50,7 +50,7 @@ from custom_components.phoenix_mcp.ws_dispatch import LovelaceResources
 ACTIONS = ("recorder_exclude", "recorder_keep_days", "group_prune", "trusted_networks_remove", "secret_move", "remote_code_remove",
            "resource_remove",
            "core_country", "core_currency", "core_unit_system", "reinstall_integration", "customize_prune",
-           "notify_group_prune")
+           "notify_group_prune", "alert_prune", "helper_source_prune")
 
 # Approval summaries the core catalog does not carry yet; a no-op once it does.
 _SUMMARIES = {
@@ -612,6 +612,115 @@ async def test_notify_group_prune_never_empties_a_group(hass, config, data):
     with pytest.raises(health_repair_yaml.RepairRefused, match="Every member"):
         await hass.async_add_executor_job(health_repairs.plan_notify_group_prune, hass, "family",
                                           ["notify.phone", "notify.old_tablet", "notify.kitchen_speaker"], frozenset())
+
+
+# alert_prune -----------------------------------------------------------------------------------
+
+ALERT = """\
+alert:
+  freezer_door:
+    name: Freezer Door
+    entity_id: binary_sensor.freezer_door
+    state: "on"
+    repeat: 30
+    notifiers:
+      - phone
+      - old_tablet  # sold
+"""
+
+
+def _alert(missing: list[str]) -> Finding:
+    return _finding("references", "alert_reference_missing", "entity", "alert.freezer_door", "yaml_edit",
+                    evidence={"missing_parts": [{"field": "notifiers[1]", "value": item} for item in missing]})
+
+
+async def test_alert_prune_removes_the_gone_notifier_and_leaves_a_restart_for_health(hass, config, data, admin):
+    """Alerts have no reload: the repair asks Health for a restart and re-checks its finding afterwards."""
+    _write(config, "configuration.yaml", ALERT)
+    hass.states.async_set("binary_sensor.freezer_door", "off")
+    hass.services.async_register("notify", "phone", lambda call: None)
+    finding = _alert(["notify.old_tablet"])
+    approval, body = await _repair(hass, data, admin, finding, "alert_prune", "freezer_door")
+    assert _read(config, "configuration.yaml") == ALERT.replace("      - old_tablet  # sold\n", "")
+    assert body["removed_notifiers"] == ["notify.old_tablet"] and body["restart_required"] is True
+    assert approval["diff"]["preview"]["restart_required"] is True
+    assert data.health.restart_pending
+    assert data.health_store.recheck_after_restart["refs"] == [finding.seal().ref]
+
+
+async def test_alert_prune_needs_a_watched_entity_and_a_notifier_left(hass, config, data):
+    """A gone watched entity, or every notifier gone, needs a choice: the finding keeps its manual step."""
+    _write(config, "configuration.yaml", ALERT)
+    assert (await _offered(hass, data, _alert(["notify.old_tablet"]))).fix is None  # the sensor is gone too
+    hass.states.async_set("binary_sensor.freezer_door", "off")
+    assert (await _offered(hass, data, _alert(["notify.phone", "notify.old_tablet"]))).fix is None
+    with pytest.raises(health_repair_yaml.RepairRefused, match="Every notifier"):
+        await hass.async_add_executor_job(health_repairs.plan_alert_prune, hass, "freezer_door",
+                                          ["notify.phone", "notify.old_tablet"], frozenset(),
+                                          frozenset({"binary_sensor.freezer_door"}))
+    hass.services.async_register("notify", "old_tablet", lambda call: None)
+    assert (await _offered(hass, data, _alert(["notify.old_tablet"]))).fix is None  # it came back
+
+
+# helper_source_prune ---------------------------------------------------------------------------
+
+HELPERS = """\
+sensor:
+  - platform: min_max
+    name: Shed Highest Temperature
+    type: max
+    entity_ids:
+      - sensor.shed_temperature
+      - sensor.shed_old_probe  # broken
+  - platform: group
+    name: Porch Lights
+    unique_id: porch_lights_group
+    entities: sensor.porch_a, sensor.porch_gone
+  - platform: derivative
+    name: Rain Rate
+    source: sensor.old_rain_total
+"""
+
+
+def _helper(entity_id: str, missing: list[str]) -> Finding:
+    return _finding("references", "helper_source_missing", "entity", entity_id, "yaml_edit",
+                    evidence={"missing_parts": [{"field": "entity_ids", "value": item} for item in missing]})
+
+
+async def test_helper_source_prune_removes_a_gone_source_and_reloads_its_integration(hass, config, data, admin):
+    _write(config, "configuration.yaml", HELPERS)
+    hass.states.async_set("sensor.shed_temperature", "12")
+    hass.states.async_set("sensor.shed_highest_temperature", "12")
+    reloads = []
+    hass.services.async_register("min_max", "reload", lambda call: reloads.append(call.domain))
+    approval, body = await _repair(hass, data, admin, _helper("sensor.shed_highest_temperature", ["sensor.shed_old_probe"]),
+                                   "helper_source_prune", "sensor.shed_highest_temperature")
+    assert _read(config, "configuration.yaml") == HELPERS.replace("      - sensor.shed_old_probe  # broken\n", "")
+    assert body["removed_sources"] == ["sensor.shed_old_probe"] and body["reloaded"] is True
+    assert reloads == ["min_max"] and approval["diff"]["preview"]["kept"] == 1
+
+
+async def test_helper_source_prune_finds_a_registered_helper_by_its_unique_id(hass, config, data):
+    """A comma-separated member list is written again whole, without the gone member."""
+    _write(config, "configuration.yaml", HELPERS)
+    er.async_get(hass).async_get_or_create("sensor", "group", "porch_lights_group", suggested_object_id="porch")
+    hass.states.async_set("sensor.porch_a", "1")
+    edit = await hass.async_add_executor_job(
+        health_repairs.plan_helper_source_prune, hass, "sensor.porch", ("group", "porch_lights_group"),
+        ["sensor.porch_gone"], frozenset({"sensor.porch_a"}))
+    assert "entities: sensor.porch_a\n" in edit.after and "porch_gone" not in edit.after
+
+
+async def test_helper_source_prune_leaves_a_single_source_or_every_source_gone_to_a_choice(hass, config, data):
+    _write(config, "configuration.yaml", HELPERS)
+    hass.states.async_set("sensor.rain_rate", "0")
+    assert (await _offered(hass, data, _helper("sensor.rain_rate", ["sensor.old_rain_total"]))).fix is None
+    hass.states.async_set("sensor.shed_highest_temperature", "12")
+    assert (await _offered(hass, data, _helper("sensor.shed_highest_temperature",
+                                                ["sensor.shed_temperature", "sensor.shed_old_probe"]))).fix is None
+    yaml_only = _finding("references", "helper_source_missing", "yaml_helper", "sensor.min_max:0", "yaml_edit",
+                         evidence={"missing_parts": [{"field": "entity_ids", "value": "sensor.shed_old_probe"}]})
+    assert (await _offered(hass, data, yaml_only)).fix is None
 
 
 # trusted_networks_remove -----------------------------------------------------------------------

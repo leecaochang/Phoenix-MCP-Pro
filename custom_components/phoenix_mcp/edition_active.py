@@ -81,7 +81,7 @@ EDITION_SPEC = EditionSpec(
     rule_exempt_actuators={
         "pro/files.py::_execute_write_file": "frontend.reload_themes after a theme file is written; no entity target",
         "pro/health_core_settings.py::_reload_core_config": "homeassistant.reload_core_config after a Health repair set a core setting; no entity target",
-        "pro/health_repairs.py::_reload_groups": "group.reload after a Health repair removed missing group members; no entity target",
+        "pro/health_repairs.py::_reload_domain": "<integration>.reload (group, min_max) after a Health repair removed missing group members or helper sources; no entity target",
         "pro/health_repairs.py::_reload_core_config": "homeassistant.reload_core_config after a Health repair removed customize entries; no entity target",
     },
     file_writers={
@@ -120,7 +120,8 @@ EDITION_SPEC = EditionSpec(
     debug_wide_read_cap=CAP_DEBUG_READ,
     health_repair_actions=("recorder_exclude", "recorder_keep_days", "group_prune", "trusted_networks_remove", "secret_move",
                            "remote_code_remove", "resource_remove", "core_country", "core_currency", "core_unit_system",
-                           "reinstall_integration", "customize_prune", "notify_group_prune"),
+                           "reinstall_integration", "customize_prune", "notify_group_prune", "alert_prune",
+                           "helper_source_prune"),
     health_repair_text=(
         "Phoenix MCP Pro adds recorder_exclude, which adds the entity to the Recorder's excluded entities; "
         "recorder_keep_days, which shortens a longer recorder purge_keep_days to the 10-day default; "
@@ -136,6 +137,8 @@ EDITION_SPEC = EditionSpec(
         "reinstall_integration has the Marketplace download an integration's installed version again when its "
         "files are missing or unreadable; it takes effect after a restart. customize_prune removes customize "
         "entries for entities that are gone and reloads the core configuration; notify_group_prune removes a legacy "
-        "notify group's members whose notify action is gone and reloads groups."
+        "notify group's members whose notify action is gone and reloads groups. alert_prune removes an alert's "
+        "notifiers whose notify action is gone; it takes effect after a restart. helper_source_prune removes the "
+        "gone source entities of a YAML min_max or group helper and reloads that integration."
     ),
 )

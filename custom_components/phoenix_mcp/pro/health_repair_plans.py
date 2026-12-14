@@ -8,7 +8,8 @@ out one dashboard resource entry by its exact address; remote_code_remove
 removes one address on another site from ``frontend: extra_module_url`` (or its ES5 sibling),
 ``lovelace: resources`` or ``panel_custom``; customize_prune removes ``homeassistant: customize:``
 entries for entities that are gone; notify_group_prune removes the members of a legacy notify group
-whose notify action is gone. Each planner runs in the executor over the files as they are now and is
+whose notify action is gone; alert_prune removes an alert's notifiers whose notify action is gone;
+helper_source_prune removes the gone sources of a YAML helper that reads a list of them. Each planner runs in the executor over the files as they are now and is
 given what it needs from the running Home Assistant.
 """
 
@@ -159,6 +160,20 @@ def _members(value: Any) -> list[str] | None:
     return None
 
 
+def _prune_list(mount: Mount, path: list, raw: Any, gone: list[int], kept: list[str]) -> tuple[str, str]:
+    """The file with the items at ``gone`` taken out of the list at ``path``, and the change's version op.
+    A comma-separated string or a flow-style list is written again whole."""
+    after = mount.text
+    if isinstance(raw, list):
+        try:
+            for index in reversed(gone):
+                after = patch_repair_text(after, "remove", [*path, index])
+            return after, "remove"
+        except RepairRefused:  # flow style: rewrite that one key
+            return patch_repair_text(mount.text, "set", path, block_list(kept)), "set"
+    return patch_repair_text(mount.text, "set", path, ", ".join(kept)), "set"
+
+
 def plan_group_prune(hass: HomeAssistant, group_id: str, named: Collection[str], known: Collection[str],
                      after_write: Callable[..., Any] | None = None) -> Edit:
     """Remove the members a finding names that still name no entity; never every member."""
@@ -181,16 +196,7 @@ def plan_group_prune(hass: HomeAssistant, group_id: str, named: Collection[str],
     if len(gone) == len(members):
         raise RepairRefused("Every member of this group is missing; remove the group by hand.")
     kept = [member for index, member in enumerate(members) if index not in gone]
-    after = mount.text
-    if isinstance(raw, list):
-        try:
-            for index in reversed(gone):
-                after = patch_repair_text(after, "remove", [*path, index])
-            op = "remove"
-        except RepairRefused:  # flow style: rewrite that one key
-            after, op = patch_repair_text(mount.text, "set", path, block_list(kept)), "set"
-    else:
-        after, op = patch_repair_text(mount.text, "set", path, ", ".join(kept)), "set"
+    after, op = _prune_list(mount, path, raw, gone, kept)
     check_repair_edit(mount, after)
     removed = [members[index] for index in gone]
     return Edit("group_prune", group_id, mount.path, mount.rel, mount.text, after,
@@ -271,6 +277,103 @@ def plan_notify_group_prune(hass: HomeAssistant, name: str, named: Collection[st
                 preview={"group": f"notify.{name}", "removed": removed, "kept": len(members) - len(removed)},
                 result={"group": f"notify.{name}", "removed_members": removed},
                 version_op="remove", version_subject=f"notify.{name}", after_write=after_write)
+
+
+# alert_prune -----------------------------------------------------------------------------------
+
+def plan_alert_prune(hass: HomeAssistant, object_id: str, named: Collection[str], actions: Collection[str],
+                     known: Collection[str]) -> Edit:
+    """Remove the notifiers of ``alert.<object_id>`` whose notify action the finding names and that is still
+    gone; never every notifier. An alert whose watched entity is gone needs a new one chosen by hand.
+    Home Assistant has no alert reload, so the change waits for a restart."""
+    mount = locate_domain(hass, "alert")
+    alerts = mount.value()
+    if not mount.present or not isinstance(alerts, dict) or not isinstance(alerts.get(object_id), dict):
+        raise RepairRefused("This alert is not written in configuration.yaml or the one file alert loads.")
+    conf = alerts[object_id]
+    watched = conf.get("entity_id")
+    if isinstance(watched, str) and watched.lower() not in known:
+        raise RepairRefused("The entity this alert watches is gone too; choose a new one by hand.")
+    notifiers = conf.get("notifiers")
+    if not isinstance(notifiers, list) or not all(isinstance(item, str) for item in notifiers):
+        raise RepairRefused("This alert's notifiers are not a list of notify action names.")
+    wanted = {item.removeprefix("notify.") for item in named}
+    gone = [index for index, name in enumerate(notifiers) if name in wanted and name not in actions]
+    if not gone:
+        raise RepairRefused("None of the notifiers this finding names is gone any more.")
+    if len(gone) == len(notifiers):
+        raise RepairRefused("Every notifier of this alert is gone; choose a new one by hand.")
+    kept = [name for index, name in enumerate(notifiers) if index not in gone]
+    after, op = _prune_list(mount, [*mount.prefix, object_id, "notifiers"], notifiers, gone, kept)
+    check_repair_edit(mount, after)
+    removed = [f"notify.{notifiers[index]}" for index in gone]
+    return Edit("alert_prune", object_id, mount.path, mount.rel, mount.text, after,
+                summary_params={"alert": f"alert.{object_id}", "count": len(removed), "file": mount.rel},
+                preview={"alert": f"alert.{object_id}", "removed": removed, "kept": len(kept), "restart_required": True},
+                result={"alert": f"alert.{object_id}", "removed_notifiers": removed, "restart_required": True},
+                version_op=op, version_subject=f"alert.{object_id}", restart=True)
+
+
+# helper_source_prune ---------------------------------------------------------------------------
+
+# YAML helper platforms whose sources are a list that still works with fewer members, and that key.
+HELPER_SOURCE_LISTS = {"min_max": "entity_ids", "group": "entities"}
+
+
+def plan_helper_source_prune(hass: HomeAssistant, entity_id: str, registered: tuple[str, str | None] | None,
+                             named: Collection[str], known: Collection[str],
+                             after_write: Callable[..., Any] | None = None) -> Edit:
+    """Remove the sources of the YAML helper behind ``entity_id`` that the finding names and that are still
+    gone; never every source. ``registered`` is the entity's (platform, unique id) when the entity registry
+    has it; else the entry is the one whose name Core derives the entity ID from. Only platforms whose
+    sources are a list (HELPER_SOURCE_LISTS) are repaired: a helper with one source needs a new one chosen
+    by hand."""
+    domain, _, object_id = entity_id.partition(".")
+    if not object_id or (registered is not None and registered[0] not in HELPER_SOURCE_LISTS):
+        raise RepairRefused("This helper reads one source, so a new one has to be chosen by hand.")
+    mount = locate_domain(hass, domain)
+    entries = mount.value()
+    if not mount.present or not isinstance(entries, list):
+        raise RepairRefused(f"{domain} is not written as a list in configuration.yaml or the file {domain} loads.")
+
+    def written(entry: dict) -> bool:
+        if registered is not None:
+            platform, unique_id = registered
+            return entry.get("platform") == platform and (
+                entry.get("unique_id") == unique_id if unique_id is not None
+                else slugify(str(entry.get("name") or "")) == object_id)
+        return entry.get("platform") in HELPER_SOURCE_LISTS and slugify(str(entry.get("name") or "")) == object_id
+
+    matches = [index for index, entry in enumerate(entries) if isinstance(entry, dict) and written(entry)]
+    if len(matches) != 1:
+        raise RepairRefused("This helper is not written exactly once in configuration.yaml or the file "
+                            f"{domain} loads.")
+    index = matches[0]
+    platform = str(entries[index]["platform"])
+    key = HELPER_SOURCE_LISTS.get(platform)
+    if key is None:
+        raise RepairRefused("This helper reads one source, so a new one has to be chosen by hand.")
+    raw = entries[index].get(key)
+    members = _members(raw)
+    if members is None:
+        raise RepairRefused("This helper's sources are not a list of entity IDs.")
+    wanted = {item.lower() for item in named}
+    gone = [position for position, member in enumerate(members)
+            if member.lower() in wanted and member.lower() not in known]
+    if not gone:
+        raise RepairRefused("None of the sources this finding names is gone any more.")
+    if len(gone) == len(members):
+        raise RepairRefused("Every source of this helper is gone; choose new ones by hand.")
+    kept = [member for position, member in enumerate(members) if position not in gone]
+    after, op = _prune_list(mount, [*mount.prefix, index, key], raw, gone, kept)
+    check_repair_edit(mount, after)
+    removed = [members[position] for position in gone]
+    return Edit("helper_source_prune", entity_id, mount.path, mount.rel, mount.text, after,
+                summary_params={"helper": entity_id, "count": len(removed), "file": mount.rel},
+                preview={"helper": entity_id, "removed": removed, "kept": len(kept)},
+                result={"helper": entity_id, "removed_sources": removed},
+                version_op=op, version_subject=entity_id,
+                after_write=None if after_write is None else (lambda hass: after_write(hass, platform)))
 
 
 # trusted_networks_remove -----------------------------------------------------------------------

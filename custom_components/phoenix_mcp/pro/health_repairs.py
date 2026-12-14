@@ -11,8 +11,8 @@ reinstall_integration is no YAML edit: for an integration that cannot set up bec
 missing or unreadable, the Marketplace downloads the installed version again (integration_reinstall),
 and Home Assistant loads it at the next restart.
 
-recorder_exclude, group_prune, customize_prune, notify_group_prune, trusted_networks_remove and
-remote_code_remove edit one file (health_repair_plans); secret_move writes the file and secrets.yaml (health_secret_move).
+recorder_exclude, group_prune, customize_prune, notify_group_prune, alert_prune, helper_source_prune,
+trusted_networks_remove and remote_code_remove edit one file (health_repair_plans); secret_move writes the file and secrets.yaml (health_secret_move).
 resource_remove takes out a dashboard resource whose file is gone or that loads a card another one
 loads: from YAML through health_repair_plans, or a stored one through the core's recoverable resource
 write. The core's own resource tool changes only resources Phoenix created (a Marketplace rule), so
@@ -53,7 +53,8 @@ from ..tool_common import _tool_refused_before_write
 from ..tools.dashboard_resources import ResourcePlan, _recoverable_resource_write, _row, resource_snapshot
 from ..ws_dispatch import WsCommandNotDispatchedError, async_lovelace_resources, validate_ws_payload
 from .health_repair_plans import (
-    RECORDER_DEFAULT_KEEP_DAYS, plan_customize_prune, plan_group_prune, plan_notify_group_prune, plan_recorder_exclude,
+    RECORDER_DEFAULT_KEEP_DAYS, plan_alert_prune, plan_customize_prune, plan_group_prune, plan_helper_source_prune,
+    plan_notify_group_prune, plan_recorder_exclude,
     plan_recorder_keep_days, plan_remote_code_remove,
     plan_resource_remove_yaml, plan_trusted_networks_remove,
 )
@@ -86,19 +87,23 @@ def _named_missing(data: Any, group_id: str, finding: Finding | None) -> list[st
     raise RepairRefused("No open finding names this group.")
 
 
-async def _reload_groups(hass: HomeAssistant) -> dict[str, Any]:
-    """Reload YAML groups so the pruned members drop out now; a failed reload is reported, not undone."""
-    if not hass.services.has_service("group", "reload"):
+async def _reload_domain(hass: HomeAssistant, domain: str) -> dict[str, Any]:
+    """Reload one integration's YAML so the pruned members drop out now; a failed reload is reported, not undone."""
+    if not hass.services.has_service(domain, "reload"):
         return {"reloaded": False}
     check_request_authority()
     try:
-        await hass.services.async_call("group", "reload", blocking=True)
+        await hass.services.async_call(domain, "reload", blocking=True)
     except AuthorityChangedError:
         raise
     except Exception:  # the file is written; Home Assistant applies it at the next reload
-        _LOGGER.warning("Groups did not reload after a Health repair", exc_info=True)
+        _LOGGER.warning("%s did not reload after a Health repair", domain, exc_info=True)
         return {"reloaded": False, "reload_failed": True}
     return {"reloaded": True}
+
+
+async def _reload_groups(hass: HomeAssistant) -> dict[str, Any]:
+    return await _reload_domain(hass, "group")
 
 
 async def _group_prune(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
@@ -143,6 +148,24 @@ async def _notify_group_prune(target: str, hass: HomeAssistant, data: Any, findi
     actions = frozenset(hass.services.async_services_for_domain("notify"))
     # Legacy notify groups are a group platform, so reloading groups reloads them.
     return await hass.async_add_executor_job(plan_notify_group_prune, hass, target, named, actions, _reload_groups)
+
+
+def _known_entities(hass: HomeAssistant) -> frozenset[str]:
+    return frozenset(hass.states.async_entity_ids()) | frozenset(er.async_get(hass).entities)
+
+
+async def _alert_prune(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    named = _named_parts(data, "alert_reference_missing", f"alert.{target}", finding)
+    actions = frozenset(hass.services.async_services_for_domain("notify"))
+    return await hass.async_add_executor_job(plan_alert_prune, hass, target, named, actions, _known_entities(hass))
+
+
+async def _helper_source_prune(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    named = _named_parts(data, "helper_source_missing", target, finding)
+    entry = er.async_get(hass).async_get(target)
+    registered = (entry.platform, entry.unique_id) if entry is not None else None
+    return await hass.async_add_executor_job(plan_helper_source_prune, hass, target, registered, named,
+                                             _known_entities(hass), _reload_domain)
 
 
 async def _trusted_networks_remove(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
@@ -329,6 +352,8 @@ PLANS: dict[str, Plan] = {
     "group_prune": _group_prune,
     "customize_prune": _customize_prune,
     "notify_group_prune": _notify_group_prune,
+    "alert_prune": _alert_prune,
+    "helper_source_prune": _helper_source_prune,
     "trusted_networks_remove": _trusted_networks_remove,
     "secret_move": _secret_move,
     "remote_code_remove": _remote_code_remove,
@@ -380,6 +405,11 @@ def _offer(hass: HomeAssistant, finding: Finding) -> tuple[str, str] | None:
         return "customize_prune", finding.object_id
     if finding.problem == "notify_group_member_missing" and finding.manual == "yaml_edit":
         return "notify_group_prune", finding.object_id.removeprefix("notify.")
+    if finding.problem == "alert_reference_missing" and finding.manual == "yaml_edit" \
+            and finding.object_id.startswith("alert."):
+        return "alert_prune", finding.object_id.removeprefix("alert.")
+    if finding.problem == "helper_source_missing" and finding.manual == "yaml_edit" and finding.object_kind == "entity":
+        return "helper_source_prune", finding.object_id
     if finding.problem == "exposure_trusted_networks" and finding.manual == "yaml_edit":
         return "trusted_networks_remove", finding.object_id
     if finding.problem in ("secret_in_yaml", "secret_in_url") and finding.manual == "use_secrets":

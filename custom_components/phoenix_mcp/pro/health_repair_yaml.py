@@ -210,7 +210,9 @@ class Edit:
     """One planned repair of one YAML file: the text before and after, and what Review and the agent see.
 
     ``version_op`` and ``version_subject`` name the change for Changes (patch.set, patch.append or
-    patch.remove). ``after_write`` runs once the file is written, for a reload.
+    patch.remove). ``after_write`` runs once the file is written, for a reload. ``restart`` marks a change
+    Home Assistant loads only when it starts: Health may then queue a restart, and re-checks the findings
+    this repair answers once Home Assistant has started again.
     """
 
     action: str
@@ -225,6 +227,7 @@ class Edit:
     version_op: str
     version_subject: str
     after_write: Callable[..., Any] | None = field(default=None, compare=False)
+    restart: bool = False
 
     @property
     def binding(self) -> str:
@@ -256,6 +259,11 @@ class Edit:
         done = {"file": self.rel, "recovery_id": body["recovery_id"], **self.result}
         if self.after_write is not None:
             done.update(await self.after_write(hass))
+        if self.restart and (health := getattr(data, "health", None)) is not None:
+            fix_target = f"{self.action}:{self.target}"
+            refs = [str(item.get("ref")) for item in (getattr(health.store, "last_scan", None) or {}).get("findings", [])
+                    if (item.get("fix") or {}).get("target") == fix_target]
+            await health.async_restart_needed(access_key, refs)
         return done
 
 

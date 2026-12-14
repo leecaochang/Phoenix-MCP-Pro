@@ -228,11 +228,14 @@ class Edit:
     version_subject: str
     after_write: Callable[..., Any] | None = field(default=None, compare=False)
     restart: bool = False
+    # A value the administrator picked that the edit writes: bound into what Review approved, so a pick
+    # changed after Review refuses the approved run.
+    chosen: str = ""
 
     @property
     def binding(self) -> str:
-        """The keyed hash of the reviewed file."""
-        return _file_change_hash(self.before)
+        """The keyed hash of the reviewed file, and of the picked value when the edit writes one."""
+        return _file_change_hash(self.before if not self.chosen else f"{self.before}\0{self.chosen}")
 
     def diff(self) -> dict[str, Any]:
         """What Review shows: the whole file before and after, credentials masked."""

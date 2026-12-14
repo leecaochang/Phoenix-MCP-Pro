@@ -16,6 +16,7 @@ given what it needs from the running Home Assistant.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection
+from difflib import SequenceMatcher
 import json
 import re
 from typing import Any
@@ -376,6 +377,95 @@ def plan_helper_source_prune(hass: HomeAssistant, entity_id: str, registered: tu
                 result={"helper": entity_id, "removed_sources": removed},
                 version_op=op, version_subject=entity_id,
                 after_write=None if after_write is None else (lambda hass: after_write(hass, platform)))
+
+
+# alert_entity_replace and helper_source_replace: a value the administrator picked ------------------
+
+# Single-source YAML helper platforms, by (domain, platform), and the key holding that source.
+HELPER_SINGLE_SOURCES = {
+    ("sensor", "derivative"): "source", ("sensor", "integration"): "source", ("sensor", "statistics"): "entity_id",
+    ("sensor", "filter"): "entity_id", ("sensor", "history_stats"): "entity_id",
+    ("binary_sensor", "threshold"): "entity_id",
+}
+
+
+def _replace_scalar(mount: Mount, path: list, choice: str) -> str:
+    after = patch_repair_text(mount.text, "set", path, choice)
+    check_repair_edit(mount, after)
+    return after
+
+
+def plan_alert_entity_replace(hass: HomeAssistant, object_id: str, choice: str, known: Collection[str]) -> Edit:
+    """Point ``alert.<object_id>`` at the entity the administrator picked, in place of a watched entity that is
+    gone. Home Assistant has no alert reload, so the change waits for a restart."""
+    mount = locate_domain(hass, "alert")
+    alerts = mount.value()
+    if not mount.present or not isinstance(alerts, dict) or not isinstance(alerts.get(object_id), dict):
+        raise RepairRefused("This alert is not written in configuration.yaml or the one file alert loads.")
+    watched = alerts[object_id].get("entity_id")
+    if not isinstance(watched, str):
+        raise RepairRefused("This alert's watched entity is not written as one entity ID.")
+    if watched.lower() in known:
+        raise RepairRefused("The entity this alert watches exists again.")
+    if choice not in known or choice.lower() == watched.lower():
+        raise RepairRefused("The chosen entity does not exist.")
+    after = _replace_scalar(mount, [*mount.prefix, object_id, "entity_id"], choice)
+    return Edit("alert_entity_replace", object_id, mount.path, mount.rel, mount.text, after,
+                summary_params={"alert": f"alert.{object_id}", "entity_id": choice, "file": mount.rel},
+                preview={"alert": f"alert.{object_id}", "replaced": watched, "with": choice, "restart_required": True},
+                result={"alert": f"alert.{object_id}", "replaced": watched, "with": choice, "restart_required": True},
+                version_op="set", version_subject=f"alert.{object_id}.entity_id", restart=True, chosen=choice)
+
+
+def plan_helper_source_replace(hass: HomeAssistant, entity_id: str, registered: tuple[str, str | None] | None,
+                               choice: str, known: Collection[str],
+                               after_write: Callable[..., Any] | None = None) -> Edit:
+    """Point the single-source YAML helper behind ``entity_id`` at the entity the administrator picked, in place
+    of a source that is gone, then reload its integration."""
+    domain, _, object_id = entity_id.partition(".")
+    mount = locate_domain(hass, domain)
+    entries = mount.value()
+    if not mount.present or not isinstance(entries, list):
+        raise RepairRefused(f"{domain} is not written as a list in configuration.yaml or the file {domain} loads.")
+
+    def written(entry: dict) -> bool:
+        if (domain, entry.get("platform")) not in HELPER_SINGLE_SOURCES:
+            return False
+        if registered is not None and registered[1] is not None:
+            return entry.get("platform") == registered[0] and entry.get("unique_id") == registered[1]
+        return slugify(str(entry.get("name") or "")) == object_id
+
+    matches = [index for index, entry in enumerate(entries) if isinstance(entry, dict) and written(entry)]
+    if len(matches) != 1:
+        raise RepairRefused("This helper is not written exactly once in configuration.yaml or the file "
+                            f"{domain} loads, or it reads more than one source.")
+    index = matches[0]
+    platform = str(entries[index]["platform"])
+    key = HELPER_SINGLE_SOURCES[(domain, platform)]
+    source = entries[index].get(key)
+    if not isinstance(source, str):
+        raise RepairRefused("This helper's source is not written as one entity ID.")
+    if source.lower() in known:
+        raise RepairRefused("This helper's source exists again.")
+    if choice not in known or choice == entity_id:
+        raise RepairRefused("The chosen entity does not exist.")
+    after = _replace_scalar(mount, [*mount.prefix, index, key], choice)
+    return Edit("helper_source_replace", entity_id, mount.path, mount.rel, mount.text, after,
+                summary_params={"helper": entity_id, "entity_id": choice, "file": mount.rel},
+                preview={"helper": entity_id, "replaced": source, "with": choice},
+                result={"helper": entity_id, "replaced": source, "with": choice},
+                version_op="set", version_subject=f"{entity_id}.{key}", chosen=choice,
+                after_write=None if after_write is None else (lambda hass: after_write(hass, platform)))
+
+
+def replacement_choices(missing: str, entity_ids: Collection[str], exclude: Collection[str],
+                        limit: int = 12) -> dict[str, Any]:
+    """Entities of the missing one's domain, most alike first, for the administrator to pick from (``choices``),
+    and how many there are in all (``total``), so a caller can tell the list was cut to ``limit``."""
+    domain, _, name = missing.lower().partition(".")
+    pool = [item for item in entity_ids if item.partition(".")[0] == domain and item not in exclude]
+    scored = sorted(pool, key=lambda item: (-SequenceMatcher(None, name, item.partition(".")[2]).ratio(), item))
+    return {"choices": scored[:limit], "total": len(scored)}
 
 
 # YAML template entries -------------------------------------------------------------------------

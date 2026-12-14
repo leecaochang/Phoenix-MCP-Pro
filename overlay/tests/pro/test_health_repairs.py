@@ -50,7 +50,7 @@ from custom_components.phoenix_mcp.ws_dispatch import LovelaceResources
 ACTIONS = ("recorder_exclude", "recorder_keep_days", "group_prune", "trusted_networks_remove", "secret_move", "remote_code_remove",
            "resource_remove",
            "core_country", "core_currency", "core_unit_system", "reinstall_integration", "customize_prune",
-           "notify_group_prune", "alert_prune", "helper_source_prune")
+           "notify_group_prune", "alert_prune", "helper_source_prune", "alert_entity_replace", "helper_source_replace")
 
 # Approval summaries the core catalog does not carry yet; a no-op once it does.
 _SUMMARIES = {
@@ -721,6 +721,99 @@ async def test_helper_source_prune_leaves_a_single_source_or_every_source_gone_t
     yaml_only = _finding("references", "helper_source_missing", "yaml_helper", "sensor.min_max:0", "yaml_edit",
                          evidence={"missing_parts": [{"field": "entity_ids", "value": "sensor.shed_old_probe"}]})
     assert (await _offered(hass, data, yaml_only)).fix is None
+
+
+# alert_entity_replace and helper_source_replace (the administrator picks the replacement) -------
+
+REPLACE = """\
+alert:
+  freezer_door:
+    name: Freezer Door
+    entity_id: binary_sensor.freezer_door_old
+    state: "on"
+    repeat: 30
+    notifiers:
+      - phone
+sensor:
+  - platform: derivative
+    name: Rain Rate
+    source: sensor.old_rain_total
+"""
+
+
+def _alert_gone() -> Finding:
+    return _finding("references", "alert_reference_missing", "entity", "alert.freezer_door", "yaml_edit",
+                    evidence={"missing_parts": [{"field": "entity_id", "value": "binary_sensor.freezer_door_old"}]})
+
+
+def _source_gone() -> Finding:
+    return _finding("references", "helper_source_missing", "entity", "sensor.rain_rate", "yaml_edit",
+                    evidence={"missing_parts": [{"field": "source", "value": "sensor.old_rain_total"}]})
+
+
+@pytest.fixture
+def replace_home(hass, config):
+    _write(config, "configuration.yaml", REPLACE)
+    for entity_id in ("binary_sensor.freezer_door", "binary_sensor.garage_door", "sensor.rain_total", "sensor.rain_rate"):
+        hass.states.async_set(entity_id, "1")
+
+
+async def _pick(hass, data, admin, finding: Finding, choice: str):
+    """The administrator's pick as the Health manager records it from the panel, then the call it queues
+    (the manager's own check of the pick is tested in the core: test_health_waiting_fix)."""
+    key = await _grant(hass, data, admin, finding)
+    ref = finding.seal().ref
+    data.health.fix_choices[ref] = choice
+    _result, outcome, approval = await _queue(hass, data, key, finding.fix["target"].partition(":")[0], ref)
+    return key, ref, outcome, approval
+
+
+async def test_an_alert_watching_a_gone_entity_offers_the_entities_most_like_it(hass, data, replace_home):
+    finding = await _offered(hass, data, _alert_gone())
+    assert finding.fix["kind"] == "security_alert_entity_replace" and finding.fix["choose"] is True
+    assert finding.fix["choices"][:2] == ["binary_sensor.freezer_door", "binary_sensor.garage_door"]
+    assert all(item.startswith("binary_sensor.") for item in finding.fix["choices"])
+
+
+async def test_the_picked_entity_replaces_the_gone_one_after_approval_and_waits_for_a_restart(
+        hass, config, data, admin, replace_home):
+    finding = await _offered(hass, data, _alert_gone())
+    key, ref, outcome, approval = await _pick(hass, data, admin, finding, "binary_sensor.freezer_door")
+    assert outcome == "pending_approval" and "binary_sensor.freezer_door" in json.dumps(approval["diff"])
+    result, outcome, _ = await _approve(hass, data, key, approval)
+    assert outcome == "allowed", result
+    assert _read(config, "configuration.yaml") == REPLACE.replace("binary_sensor.freezer_door_old", "binary_sensor.freezer_door")
+    assert data.health.restart_pending
+
+
+async def test_without_the_panels_pick_the_repair_refuses(hass, data, admin, replace_home):
+    """The agent can queue the repair, never choose it: no call carries a pick, so without the panel's it refuses."""
+    finding = await _offered(hass, data, _alert_gone())
+    key = await _grant(hass, data, admin, finding)
+    result, outcome, _ = await _call_tool(HEALTH_SECURITY_FIX_TOOL, {"action": "alert_entity_replace",
+                                                                     "target": finding.seal().ref}, key, hass, data)
+    assert outcome != "pending_approval" and "Health panel" in _text(result)
+
+
+async def test_a_pick_changed_after_review_refuses_the_approved_run(hass, config, data, admin, replace_home):
+    finding = await _offered(hass, data, _alert_gone())
+    key, ref, _outcome, approval = await _pick(hass, data, admin, finding, "binary_sensor.freezer_door")
+    data.health.fix_choices[ref] = "binary_sensor.garage_door"
+    result, outcome, _ = await _approve(hass, data, key, approval)
+    assert outcome != "allowed" and _read(config, "configuration.yaml") == REPLACE
+
+
+async def test_a_single_source_helper_reads_the_picked_entity_and_reloads(hass, config, data, admin, replace_home):
+    reloads = []
+    hass.services.async_register("derivative", "reload", lambda call: reloads.append(call.domain))
+    finding = await _offered(hass, data, _source_gone())
+    assert finding.fix["kind"] == "security_helper_source_replace" and finding.fix["choices"][0] == "sensor.rain_total"
+    assert "sensor.rain_rate" not in finding.fix["choices"]
+    key, _ref, _outcome, approval = await _pick(hass, data, admin, finding, "sensor.rain_total")
+    result, outcome, _ = await _approve(hass, data, key, approval)
+    assert outcome == "allowed", result
+    assert _read(config, "configuration.yaml") == REPLACE.replace("sensor.old_rain_total", "sensor.rain_total")
+    assert json.loads(_text(result))["reloaded"] is True and reloads == ["derivative"]
 
 
 # YAML template entries (an agent fix through patch_yaml_config) --------------------------------

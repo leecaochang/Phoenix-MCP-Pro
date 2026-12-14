@@ -54,7 +54,8 @@ from ..tools.dashboard_resources import ResourcePlan, _recoverable_resource_writ
 from ..ws_dispatch import WsCommandNotDispatchedError, async_lovelace_resources, validate_ws_payload
 from .health_repair_plans import (
     RECORDER_DEFAULT_KEEP_DAYS, plan_alert_prune, plan_customize_prune, plan_group_prune, plan_helper_source_prune,
-    plan_notify_group_prune, plan_recorder_exclude, plan_template_spots,
+    plan_alert_entity_replace, plan_helper_source_replace, plan_notify_group_prune, plan_recorder_exclude,
+    plan_template_spots, replacement_choices,
     plan_recorder_keep_days, plan_remote_code_remove,
     plan_resource_remove_yaml, plan_trusted_networks_remove,
 )
@@ -165,6 +166,72 @@ async def _helper_source_prune(target: str, hass: HomeAssistant, data: Any, find
     entry = er.async_get(hass).async_get(target)
     registered = (entry.platform, entry.unique_id) if entry is not None else None
     return await hass.async_add_executor_job(plan_helper_source_prune, hass, target, registered, named,
+                                             _known_entities(hass), _reload_domain)
+
+
+# Repairs that write a value the administrator picks in the Health panel from the fix's choices.
+CHOICE_ACTIONS = ("alert_entity_replace", "helper_source_replace")
+
+
+def _gone_part(finding: Finding | None, data: Any, problem: str, object_id: str, field: str | None) -> str | None:
+    """The gone entity a finding names in ``field`` (any field when None): from the scan, or the stored report."""
+    if finding is not None:
+        parts = finding.evidence.get("missing_parts") or []
+    else:
+        scan = getattr(getattr(data, "health_store", None), "last_scan", None) or {}
+        item = next((item for item in scan.get("findings", [])
+                     if item.get("problem") == problem and item.get("object_id") == object_id), None)
+        parts = ((item or {}).get("evidence") or {}).get("missing_parts") or []
+    for part in parts:
+        if isinstance(part, dict) and (field is None or part.get("field") == field) and isinstance(part.get("value"), str):
+            return str(part["value"])
+    return None
+
+
+def _picked(data: Any, action: str, target: str) -> str:
+    """The replacement the administrator picked for this repair's finding, through the Health panel only."""
+    scan = getattr(getattr(data, "health_store", None), "last_scan", None) or {}
+    fix_target = f"{action}:{target}"
+    ref = next((str(item.get("ref")) for item in scan.get("findings", [])
+                if (item.get("fix") or {}).get("target") == fix_target), None)
+    choices = getattr(getattr(data, "health", None), "fix_choices", None) or {}
+    choice = choices.get(ref) if ref else None
+    if not isinstance(choice, str) or not choice:
+        raise RepairRefused("Choose the replacement in the Health panel; the agent cannot choose it.")
+    return choice
+
+
+def _choices(hass: HomeAssistant, missing: str | None, exclude: set[str]) -> tuple[list[str], int]:
+    """The listed replacements, most alike first, and how many entities of that domain there are in all."""
+    if missing is None:
+        raise RepairRefused("This finding names no gone entity to replace.")
+    found = replacement_choices(missing, hass.states.async_entity_ids(), exclude)
+    return found["choices"], found["total"]
+
+
+async def _alert_entity_replace(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    missing = _gone_part(finding, data, "alert_reference_missing", f"alert.{target}", "entity_id")
+    if finding is not None:  # offered: check the edit can be made with the first choice
+        choices, _total = _choices(hass, missing, {f"alert.{target}"})
+        if not choices:
+            raise RepairRefused("No entity could replace it.")
+        choice = choices[0]
+    else:
+        choice = _picked(data, "alert_entity_replace", target)
+    return await hass.async_add_executor_job(plan_alert_entity_replace, hass, target, choice, _known_entities(hass))
+
+
+async def _helper_source_replace(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    entry = er.async_get(hass).async_get(target)
+    registered = (entry.platform, entry.unique_id) if entry is not None else None
+    if finding is not None:
+        choices, _total = _choices(hass, _gone_part(finding, data, "helper_source_missing", target, None), {target})
+        if not choices:
+            raise RepairRefused("No entity could replace it.")
+        choice = choices[0]
+    else:
+        choice = _picked(data, "helper_source_replace", target)
+    return await hass.async_add_executor_job(plan_helper_source_replace, hass, target, registered, choice,
                                              _known_entities(hass), _reload_domain)
 
 
@@ -354,6 +421,8 @@ PLANS: dict[str, Plan] = {
     "notify_group_prune": _notify_group_prune,
     "alert_prune": _alert_prune,
     "helper_source_prune": _helper_source_prune,
+    "alert_entity_replace": _alert_entity_replace,
+    "helper_source_replace": _helper_source_replace,
     "trusted_networks_remove": _trusted_networks_remove,
     "secret_move": _secret_move,
     "remote_code_remove": _remote_code_remove,
@@ -407,7 +476,9 @@ def _offer(hass: HomeAssistant, finding: Finding) -> tuple[str, str] | None:
         return "notify_group_prune", finding.object_id.removeprefix("notify.")
     if finding.problem == "alert_reference_missing" and finding.manual == "yaml_edit" \
             and finding.object_id.startswith("alert."):
-        return "alert_prune", finding.object_id.removeprefix("alert.")
+        watched_gone = any(isinstance(part, dict) and part.get("field") == "entity_id"
+                           for part in finding.evidence.get("missing_parts") or [])
+        return ("alert_entity_replace" if watched_gone else "alert_prune"), finding.object_id.removeprefix("alert.")
     if finding.problem == "helper_source_missing" and finding.manual == "yaml_edit" and finding.object_kind == "entity":
         return "helper_source_prune", finding.object_id
     if finding.problem == "exposure_trusted_networks" and finding.manual == "yaml_edit":
@@ -471,7 +542,14 @@ async def offer_health_repairs(hass: HomeAssistant, data: Any, findings: list[Fi
             continue
         action, target = offered
         try:
-            await PLANS[action](target, hass, data, finding)
+            try:
+                await PLANS[action](target, hass, data, finding)
+            except RepairRefused:
+                # A helper reading one source cannot lose it: the administrator picks a new one instead.
+                if action != "helper_source_prune":
+                    raise
+                action = "helper_source_replace"
+                await PLANS[action](target, hass, data, finding)
         except RepairBlocked as exc:
             # The administrator can clear this one: say which line of which file stops the repair.
             finding.evidence["repair_blocked"] = {"file": exc.rel, **({"line": exc.line} if exc.line else {})}
@@ -481,7 +559,13 @@ async def offer_health_repairs(hass: HomeAssistant, data: Any, findings: list[Fi
         except Exception:  # one finding's failure leaves it manual and the others still offered
             _LOGGER.warning("Could not check the %s repair for a Health finding", action, exc_info=True)
             continue
-        finding.fix = security_fix(action, target)
+        fix: dict[str, Any] = dict(security_fix(action, target))
+        if action in CHOICE_ACTIONS:
+            missing = _gone_part(finding, data, finding.problem, finding.object_id,
+                                 "entity_id" if action == "alert_entity_replace" else None)
+            choices, total = _choices(hass, missing, {finding.object_id})
+            fix.update({"choose": True, "choices": choices, "choices_total": total})
+        finding.fix = fix
         finding.manual = None
 
 

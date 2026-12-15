@@ -123,7 +123,7 @@ EDITION_SPEC = EditionSpec(
     health_repair_actions=("recorder_exclude", "recorder_keep_days", "group_prune", "trusted_networks_remove", "secret_move",
                            "remote_code_remove", "resource_remove", "core_country", "core_currency", "core_unit_system",
                            "reinstall_integration", "customize_prune", "notify_group_prune", "alert_prune",
-                           "helper_source_prune", "alert_entity_replace", "helper_source_replace", "integration_remove"),
+                           "helper_source_prune", "alert_entity_replace", "helper_source_replace", "integration_remove", "template_reference_replace"),
     health_repair_text=(
         "Phoenix MCP Pro adds recorder_exclude, which adds the entity to the Recorder's excluded entities; "
         "recorder_keep_days, which shortens a longer recorder purge_keep_days to the 10-day default; "
@@ -143,7 +143,8 @@ EDITION_SPEC = EditionSpec(
         "notifiers whose notify action is gone; it takes effect after a restart. helper_source_prune removes the "
         "gone source entities of a YAML min_max or group helper and reloads that integration. alert_entity_replace "
         "and helper_source_replace point an alert or a YAML helper at the entity an administrator picked in the Health "
-        "panel, in place of one that is gone; you cannot choose it, so ask the person to pick it there. "
+        "panel, in place of one that is gone; you cannot choose it, so ask the person to pick it there. template_reference_replace does the same for an entity, device, area, floor "
+        "or label that a YAML template entry names by its ID. "
         "integration_remove deletes the folder of a custom integration that nothing uses and that was installed by "
         "hand; it cannot be restored."
     ),

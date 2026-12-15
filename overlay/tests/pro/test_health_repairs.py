@@ -26,7 +26,9 @@ from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, DATA_PANELS
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.core import HomeAssistant
 from homeassistant.util.file import WriteError
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import (
+    area_registry as ar, device_registry as dr, entity_registry as er, floor_registry as fr, label_registry as lr,
+)
 from homeassistant.setup import async_setup_component
 from homeassistant.util.dt import utcnow
 from pytest_homeassistant.common import MockConfigEntry
@@ -51,12 +53,13 @@ from custom_components.phoenix_mcp.tool_dispatch import _call_tool, async_execut
 from custom_components.phoenix_mcp.tools.config_files import _file_change_hash
 from custom_components.phoenix_mcp.tools.restore import async_restore_configuration, async_restore_version
 from custom_components.phoenix_mcp.ws_dispatch import LovelaceResources
+from custom_components.phoenix_mcp.yaml_includes import load_tagged_lenient
 
 ACTIONS = ("recorder_exclude", "recorder_keep_days", "group_prune", "trusted_networks_remove", "secret_move", "remote_code_remove",
            "resource_remove",
            "core_country", "core_currency", "core_unit_system", "reinstall_integration", "customize_prune",
            "notify_group_prune", "alert_prune", "helper_source_prune", "alert_entity_replace", "helper_source_replace",
-           "integration_remove")
+           "integration_remove", "template_reference_replace")
 
 # Approval summaries the core catalog does not carry yet; a no-op once it does.
 _SUMMARIES = {
@@ -1079,18 +1082,157 @@ def _patch(content: str, address: list, expected: str) -> dict:
 
 
 async def test_a_yaml_template_finding_offers_an_agent_fix_of_its_own_text(hass, config, data):
-    """The text of an entity it makes, yes; a spot in its actions stays a hand edit, since what an action names
-    it can drive, beyond a Health grant's write scope. So does a spot that is not text, or an unknown entity."""
+    """The text of an entity it makes, yes; a spot in its actions is never the agent's, since what an action names
+    it can drive, beyond a Health grant's write scope. So is a spot that is not text, or an unknown entity."""
     _write(config, "configuration.yaml", TEMPLATES)
     finding = await _offered(hass, data, _template_state())
     assert finding.fix == {"kind": "edit_yaml_template", "tool": "patch_yaml_config", "target": "configuration.yaml",
                            "paths": [json.dumps(_STATE_SPOT)], "manual": "yaml_edit"}
     assert finding.manual is None
     assert (await _offered(hass, data, _template_area())).fix is None
-    assert (await _offered(hass, data, _template_area("config.sensor[0]"))).fix is None
+    for spot in ("config.actions[0].target.area_id", "config.sensor[0]"):
+        text = _finding("templates", "template_unknown_function", "template", "sensor.garden_morning_check", "yaml_edit",
+                        evidence={"spots": [{"path": spot}]})
+        assert (await _offered(hass, data, text)).fix is None, spot
     other = _finding("templates", "template_unknown_function", "template", "sensor.other", "yaml_edit",
                      evidence={"spots": [{"path": "config.sensor[0].state"}]})
     assert (await _offered(hass, data, other)).fix is None
+
+
+TEMPLATE_IDS = """\
+template:
+  - triggers:
+      - trigger: state
+        entity_id:
+          - binary_sensor.gone_door
+          - binary_sensor.gate
+      - trigger: device
+        device_id: gone_device
+        domain: light
+        type: turned_on
+        entity_id: light.gone_lamp
+    actions:
+      - action: light.turn_on
+        target:
+          area_id: gone_area
+          floor_id: gone_floor
+          label_id: [gone_label]
+          device_id: gone_speaker
+      - if:
+          - condition: state
+            entity_id: binary_sensor.gone_door
+            state: "on"
+        then:
+          - action: light.turn_on
+            target:
+              area_id: [gone_area]
+    sensor:
+      - name: Door Log
+        unique_id: door_log
+        state: "{{ states('binary_sensor.gone_door') }}"
+"""
+
+
+def _template_gone(kind: str, ident: str) -> Finding:
+    entity = {"missing_entities": [ident]}
+    return _finding("references", "references_broken" if kind == "entity" else "references_missing_ids", "template",
+                    "sensor.door_log", "yaml_edit",
+                    evidence=entity if kind == "entity" else {"refs": [{"path": "config", "kind": kind, "id": ident}]})
+
+
+@pytest.fixture
+def template_home(hass, config):
+    """A template entry that names something gone of every kind, and a home with one thing of each to pick."""
+    _write(config, "configuration.yaml", TEMPLATE_IDS)
+    er.async_get(hass).async_get_or_create("sensor", "template", "door_log", suggested_object_id="door_log")
+    for entity_id in ("binary_sensor.gate", "binary_sensor.front_door", "sensor.door_log", "light.lamp"):
+        hass.states.async_set(entity_id, "on")
+    entry = MockConfigEntry(domain="garden")
+    entry.add_to_hass(hass)
+    area = ar.async_get(hass).async_create("Hallway")
+    devices = dr.async_get(hass)
+    speaker = devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={("garden", "speaker")}, name="Speaker")
+    devices.async_update_device(speaker.id, area_id=area.id)
+    er.async_get(hass).async_get_or_create("switch", "garden", "speaker", config_entry=entry, device_id=speaker.id)
+    devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={("garden", "empty")}, name="No Entities")
+    return {"entity": ("binary_sensor.front_door", "binary_sensor.front_door"), "area": (area.id, "Hallway"),
+            "floor": (fr.async_get(hass).async_create("Ground").floor_id, "Ground"),
+            "label": (lr.async_get(hass).async_create("Evening").label_id, "Evening"),
+            "device": (speaker.id, "Speaker (Hallway)")}
+
+
+@pytest.mark.parametrize(("kind", "gone", "spots"), [
+    ("entity", "binary_sensor.gone_door", 2), ("area", "gone_area", 2), ("floor", "gone_floor", 1),
+    ("label", "gone_label", 1), ("device", "gone_speaker", 1)])
+async def test_the_picked_replacement_is_written_where_a_template_entry_names_the_gone_one(
+        hass, config, data, admin, template_home, kind, gone, spots):
+    """Every ID of that kind and value changes, a template that mentions it does not, and templates reload."""
+    pick, shown = template_home[kind]
+    reloads = []
+    hass.services.async_register("template", "reload", lambda call: reloads.append(call.domain))
+    finding = await _offered(hass, data, _template_gone(kind, gone))
+    assert (finding.fix["kind"], finding.fix["replaces"], finding.fix["restart"]) == (
+        "security_template_reference_replace", gone, False)
+    assert pick in finding.fix["choices"] and finding.fix.get("choice_names", {}).get(pick, pick) == shown
+    assert "No Entities" not in finding.fix.get("choice_names", {}).values()
+    key, _ref, outcome, approval = await _pick(hass, data, admin, finding, pick)
+    assert outcome == "pending_approval" and approval["diff"]["preview"]["with"] == shown
+    result, outcome, _ = await _approve(hass, data, key, approval)
+    assert outcome == "allowed", result
+    after = _read(config, "configuration.yaml")
+    assert json.loads(_text(result))["spots"] == spots and reloads == ["template"]
+    assert load_tagged_lenient(after) == load_tagged_lenient(
+        TEMPLATE_IDS.replace(gone, pick).replace(f"states('{pick}')", f"states('{gone}')"))
+
+
+async def test_the_agent_cannot_pick_a_template_entrys_replacement(hass, config, data, admin, template_home):
+    finding = await _offered(hass, data, _template_gone("area", "gone_area"))
+    key = await _grant(hass, data, admin, finding)
+    result, outcome, _ = await _call_tool(HEALTH_SECURITY_FIX_TOOL, {
+        "action": "template_reference_replace", "target": finding.seal().ref}, key, hass, data)
+    assert outcome != "pending_approval" and "Health panel" in _text(result)
+    assert _read(config, "configuration.yaml") == TEMPLATE_IDS
+
+
+async def test_an_inline_list_keeps_its_other_items(hass, config, data, template_home):
+    """The same list twice over: a template entry's, and a helper's sources once every one is gone."""
+    _write(config, "configuration.yaml", TEMPLATE_IDS.replace("area_id: [gone_area]", "area_id: [attic, gone_area, '{{ x }}']"))
+    pick, shown = template_home["area"]
+    edit = await hass.async_add_executor_job(
+        health_repairs.plan_template_reference_replace, hass, "sensor.door_log", "door_log", "area", "gone_area", pick, shown,
+        frozenset({pick}))
+    actions = load_tagged_lenient(edit.after)["template"][0]["actions"]
+    assert actions[1]["then"][0]["target"]["area_id"] == ["attic", pick, "{{ x }}"]
+    _write(config, "configuration.yaml", "sensor:\n  - platform: min_max\n    name: Warmest\n"
+                                         "    entity_ids: [sensor.gone_1, sensor.gone_2]\n")
+    edit = await hass.async_add_executor_job(
+        health_repairs.plan_helper_source_replace, hass, "sensor.warmest", None, "sensor.gone_1", "sensor.door_log",
+        frozenset({"sensor.door_log"}), frozenset({"min_max"}))
+    assert load_tagged_lenient(edit.after)["sensor"][0]["entity_ids"] == ["sensor.door_log", "sensor.gone_2"]
+
+
+async def test_a_device_triggers_device_and_entity_stay_a_hand_edit(hass, data, template_home):
+    """Its type belongs to that device. A finding that names something else too offers that instead."""
+    assert (await _offered(hass, data, _template_gone("device", "gone_device"))).fix is None
+    assert (await _offered(hass, data, _template_gone("entity", "light.gone_lamp"))).fix is None
+    both = _template_gone("device", "gone_device")
+    both.evidence["refs"].append({"path": "config", "kind": "area", "id": "gone_area"})
+    assert (await _offered(hass, data, both)).fix["replaces"] == "gone_area"
+
+
+async def test_a_split_device_offers_only_its_parts(hass, data, template_home):
+    speaker, _name = template_home["device"]
+    finding = _finding("references", "references_split_device", "template", "sensor.door_log", "yaml_edit",
+                       evidence={"refs": [{"path": "config", "id": "gone_speaker", "devices": [speaker]}]})
+    other = dr.async_get(hass).async_get_or_create(
+        config_entry_id=next(iter(hass.config_entries.async_entries("garden"))).entry_id,
+        identifiers={("garden", "other")}, name="Another")
+    er.async_get(hass).async_get_or_create("switch", "garden", "other", device_id=other.id)
+    part_of = health_repairs.device_entry_value
+    with patch.object(health_repairs, "device_entry_value", lambda device, name: (
+            "gone_speaker" if device.id == speaker and name == "composite_device_id" else part_of(device, name))):
+        await _offered(hass, data, finding)
+    assert finding.fix["choices"] == [speaker]
 
 
 async def test_a_health_grant_patches_only_the_template_text_and_templates_reload(hass, config, data, admin):

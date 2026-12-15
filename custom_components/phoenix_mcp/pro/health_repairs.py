@@ -29,6 +29,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 import contextlib
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 import json
 import logging
 import os
@@ -36,12 +37,15 @@ from typing import Any
 
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import (
+    area_registry as ar, device_registry as dr, entity_registry as er, floor_registry as fr, label_registry as lr,
+)
 
 from ..access_key_store import AccessKeyRecord
 from ..catalog_text import diff_summary_fields
 from ..config_recovery import ConfigurationRecoveryError
 from ..data import PhoenixData
+from ..device_semantics import device_entry_value
 from ..edition import register_health_finding_fixer, register_health_repair
 from ..edition_types import HealthRepair, HealthRepairFailed
 from ..health.custom_code import UNUSED_INTEGRATION
@@ -59,7 +63,7 @@ from ..tools.dashboard_resources import ResourcePlan, _recoverable_resource_writ
 from ..ws_dispatch import WsCommandNotDispatchedError, async_lovelace_resources, validate_ws_payload
 from .health_repair_plans import (
     RECORDER_DEFAULT_KEEP_DAYS, plan_alert_prune, plan_customize_prune, plan_group_prune, plan_helper_source_prune,
-    plan_alert_entity_replace, plan_helper_source_replace, plan_notify_group_prune, plan_recorder_exclude,
+    plan_alert_entity_replace, plan_helper_source_replace, plan_notify_group_prune, plan_template_reference_replace, plan_recorder_exclude,
     plan_template_spots, replacement_choices,
     plan_recorder_keep_days, plan_remote_code_remove,
     plan_resource_remove_yaml, plan_trusted_networks_remove,
@@ -176,7 +180,11 @@ async def _helper_source_prune(target: str, hass: HomeAssistant, data: Any, find
 
 
 # Repairs that write a value the administrator picks in the Health panel from the fix's choices.
-CHOICE_ACTIONS = ("alert_entity_replace", "helper_source_replace")
+CHOICE_ACTIONS = ("alert_entity_replace", "helper_source_replace", "template_reference_replace")
+# The most areas, floors, labels or devices a list offers.
+_REGISTRY_CHOICES = 200
+# Findings of a template entry that name something by its ID, which the administrator replaces.
+_TEMPLATE_IDS = frozenset({"references_broken", "references_missing_ids", "references_split_device"})
 
 
 def _gone_part(finding: Finding | None, data: Any, problem: str, object_id: str, field: str | None) -> str | None:
@@ -244,6 +252,67 @@ async def _helper_source_replace(target: str, hass: HomeAssistant, data: Any, fi
     reloadable = frozenset(platform for platform in platforms if hass.services.has_service(platform, "reload"))
     return await hass.async_add_executor_job(plan_helper_source_replace, hass, target, registered, missing, choice,
                                              _known_entities(hass), reloadable, _reload_domain)
+
+
+def _registry_items(hass: HomeAssistant, kind: str) -> dict[str, str]:
+    """Each area, floor, label or usable device by its ID, with the name the panel shows; a device's area follows
+    its name, since several devices can share one."""
+    if kind == "area":
+        return {area.id: area.name for area in ar.async_get(hass).async_list_areas()}
+    if kind == "floor":
+        return {floor.floor_id: floor.name for floor in fr.async_get(hass).async_list_floors()}
+    if kind == "label":
+        return {label.label_id: label.name for label in lr.async_get(hass).async_list_labels()}
+    registry = dr.async_get(hass)
+    used = {entry.device_id for entry in er.async_get(hass).entities.values() if entry.device_id and not entry.disabled_by}
+    areas = {area.id: area.name for area in ar.async_get(hass).async_list_areas()}
+    return {device.id: name + (f" ({areas[device.area_id]})" if device.area_id in areas else "")
+            for device in registry.devices
+            if device.id in used and device.disabled_by is None and (name := device.name_by_user or device.name)}
+
+
+def _reference_choices(hass: HomeAssistant, kind: str, missing: str, exclude: str) -> tuple[list[str], int, dict[str, str]]:
+    """The IDs that could stand in for a missing one, how many there are, and the name of each that has one."""
+    if kind == "entity":
+        choices, total = _choices(hass, missing, {exclude})
+        return choices, total, {}
+    items = _registry_items(hass, kind)
+    if kind == "device":
+        # A device Home Assistant split is replaced by one of its parts; a deleted one left no name to compare.
+        registry = dr.async_get(hass)
+        parts = {device.id for device in registry.devices
+                 if device_entry_value(device, "composite_device_id") == missing}
+        items = {ident: name for ident, name in items.items() if not parts or ident in parts}
+        ranked = sorted(items, key=lambda ident: (items[ident].casefold(), ident))
+    else:
+        ranked = sorted(items, key=lambda ident: (-SequenceMatcher(None, missing, ident).ratio(), items[ident].casefold()))
+    shown = ranked[:_REGISTRY_CHOICES]
+    return shown, len(ranked), {ident: items[ident] for ident in shown}
+
+
+async def _template_reference_replace(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    entity_id, _, named = target.partition(":")
+    kind, _, missing = named.partition(":")
+    if kind not in ("entity", "device", "area", "floor", "label") or not missing:
+        raise RepairRefused("This finding names nothing that can be replaced.")
+    entry = er.async_get(hass).async_get(entity_id)
+    unique_id = entry.unique_id if entry is not None and entry.platform == "template" else None
+    if finding is not None:
+        choices, _total, _names = _reference_choices(hass, kind, missing, entity_id)
+        if not choices:
+            raise RepairRefused("Nothing could replace it.")
+        choice = choices[0]
+    else:
+        choice = _picked(data, "template_reference_replace", target)
+    names = {} if kind == "entity" else _registry_items(hass, kind)
+    known = _known_entities(hass) if kind == "entity" else frozenset(names)
+    return await hass.async_add_executor_job(
+        plan_template_reference_replace, hass, entity_id, unique_id, kind, missing, choice, names.get(choice, choice),
+        known, _reload_templates)
+
+
+async def _reload_templates(hass: HomeAssistant) -> dict[str, Any]:
+    return await _reload_domain(hass, "template")
 
 
 async def _trusted_networks_remove(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
@@ -438,6 +507,7 @@ PLANS: dict[str, Plan] = {
     "helper_source_prune": _helper_source_prune,
     "alert_entity_replace": _alert_entity_replace,
     "helper_source_replace": _helper_source_replace,
+    "template_reference_replace": _template_reference_replace,
     "trusted_networks_remove": _trusted_networks_remove,
     "secret_move": _secret_move,
     "remote_code_remove": _remote_code_remove,
@@ -470,6 +540,24 @@ def _repair(action: str) -> HealthRepair:
     return HealthRepair(current=current, diff=diff, execute=execute, reviewed=lambda subject: subject.binding)
 
 
+def _offers(hass: HomeAssistant, finding: Finding) -> list[tuple[str, str]]:
+    """Every (action, target) to try for a finding, best first."""
+    if finding.fix is None and not finding.agent_hidden and finding.manual == "yaml_edit":
+        if finding.object_kind == "template" and finding.problem in _TEMPLATE_IDS:
+            named = [("entity", item) for item in finding.evidence.get("missing_entities") or []] + [
+                (str(item.get("kind") or "device"), item.get("id")) for item in finding.evidence.get("refs") or []
+                if isinstance(item, dict)]
+            return [("template_reference_replace", f"{finding.object_id}:{kind}:{ident}")
+                    for kind, ident in dict.fromkeys(named)]
+        if finding.problem == "helper_source_missing":
+            # A helper reading one source cannot lose it: the administrator picks a new one instead. One no single
+            # entity stands for, such as a trend with several sensors, is found by the entity it lost.
+            replace = ("helper_source_replace", finding.object_id)
+            return [("helper_source_prune", finding.object_id), replace] if finding.object_kind == "entity" else [replace]
+    offered = _offer(hass, finding)
+    return [offered] if offered else []
+
+
 def _offer(hass: HomeAssistant, finding: Finding) -> tuple[str, str] | None:
     """(action, target) a finding could be repaired with, before checking that the edit can be made."""
     if finding.fix is not None or finding.agent_hidden:
@@ -495,9 +583,6 @@ def _offer(hass: HomeAssistant, finding: Finding) -> tuple[str, str] | None:
         watched_gone = any(isinstance(part, dict) and part.get("field") == "entity_id"
                            for part in finding.evidence.get("missing_parts") or [])
         return ("alert_entity_replace" if watched_gone else "alert_prune"), finding.object_id.removeprefix("alert.")
-    if finding.problem == "helper_source_missing" and finding.manual == "yaml_edit":
-        # A helper no one entity stands for, such as a trend with several sensors, is found by the entity it lost.
-        return ("helper_source_prune" if finding.object_kind == "entity" else "helper_source_replace"), finding.object_id
     if finding.problem == UNUSED_INTEGRATION and finding.manual == "remove_unused_integration":
         return "integration_remove", finding.object_id
     if finding.problem == "exposure_trusted_networks" and finding.manual == "yaml_edit":
@@ -547,46 +632,54 @@ async def _offer_template_fix(hass: HomeAssistant, finding: Finding) -> None:
     finding.manual = None
 
 
-async def offer_health_repairs(hass: HomeAssistant, data: Any, findings: list[Finding]) -> None:
-    """Give each finding a repair can fix exactly its fix; the rest keep their manual step. Changes nothing."""
-    for finding in findings:
-        if finding.object_kind == "template" and not finding.agent_hidden:
-            try:
-                await _offer_template_fix(hass, finding)
-            except Exception:  # one finding's failure leaves it manual and the others still offered
-                _LOGGER.warning("Could not check the template fix for a Health finding", exc_info=True)
+async def _plan_offer(hass: HomeAssistant, data: Any, finding: Finding) -> tuple[str, str, Any] | None:
+    """The first repair of a finding whose edit can be made, as (action, target, plan). A file that itself blocks
+    the edit is named in the finding, so the administrator can clear it."""
+    for action, target in _offers(hass, finding):
+        if not target or len(target) > _TARGET_MAX:
             continue
-        offered = _offer(hass, finding)
-        if offered is None or not offered[1] or len(offered[1]) > _TARGET_MAX:
-            continue
-        action, target = offered
         try:
-            try:
-                planned = await PLANS[action](target, hass, data, finding)
-            except RepairRefused:
-                # A helper reading one source cannot lose it: the administrator picks a new one instead.
-                if action != "helper_source_prune":
-                    raise
-                action = "helper_source_replace"
-                planned = await PLANS[action](target, hass, data, finding)
+            return action, target, await PLANS[action](target, hass, data, finding)
         except RepairBlocked as exc:
-            # The administrator can clear this one: say which line of which file stops the repair.
             finding.evidence["repair_blocked"] = {"file": exc.rel, **({"line": exc.line} if exc.line else {})}
-            continue
+            return None
         except RepairRefused:
             continue
         except Exception:  # one finding's failure leaves it manual and the others still offered
             _LOGGER.warning("Could not check the %s repair for a Health finding", action, exc_info=True)
-            continue
-        fix: dict[str, Any] = dict(security_fix(action, target))
-        if action in CHOICE_ACTIONS:
-            missing = _gone_part(finding, data, finding.problem, finding.object_id,
-                                 "entity_id" if action == "alert_entity_replace" else None)
-            choices, total = _choices(hass, missing, {finding.object_id})
-            fix.update({"choose": True, "choices": choices, "choices_total": total, "replaces": missing,
-                        "restart": planned.restart})
-        finding.fix = fix
-        finding.manual = None
+            return None
+    return None
+
+
+def _choose(hass: HomeAssistant, finding: Finding, data: Any, action: str, target: str, plan: Any) -> dict[str, Any]:
+    """What a fix the administrator chooses carries: the list, what it replaces, and whether it waits for a restart."""
+    names: dict[str, str] = {}
+    missing: str | None
+    if action == "template_reference_replace":
+        _entity, kind, ident = target.split(":", 2)
+        missing = ident
+        choices, total, names = _reference_choices(hass, kind, ident, finding.object_id)
+    else:
+        missing = _gone_part(finding, data, finding.problem, finding.object_id,
+                             "entity_id" if action == "alert_entity_replace" else None)
+        choices, total = _choices(hass, missing, {finding.object_id})
+    return {"choose": True, "choices": choices, "choices_total": total, "replaces": missing, "restart": plan.restart,
+            **({"choice_names": names} if names else {})}
+
+
+async def offer_health_repairs(hass: HomeAssistant, data: Any, findings: list[Finding]) -> None:
+    """Give each finding a repair can fix exactly its fix; the rest keep their manual step. Changes nothing."""
+    for finding in findings:
+        if (offer := await _plan_offer(hass, data, finding)) is not None:
+            action, target, plan = offer
+            finding.fix = {**security_fix(action, target),
+                           **(_choose(hass, finding, data, action, target, plan) if action in CHOICE_ACTIONS else {})}
+            finding.manual = None
+        elif finding.object_kind == "template" and not finding.agent_hidden and finding.problem not in _TEMPLATE_IDS:
+            try:
+                await _offer_template_fix(hass, finding)
+            except Exception:  # one finding's failure leaves it manual and the others still offered
+                _LOGGER.warning("Could not check the template fix for a Health finding", exc_info=True)
 
 
 def register_health_repairs() -> None:

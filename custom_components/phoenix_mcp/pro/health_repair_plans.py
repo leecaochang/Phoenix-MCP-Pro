@@ -10,14 +10,14 @@ removes one address on another site from ``frontend: extra_module_url`` (or its 
 entries for entities that are gone; notify_group_prune removes the members of a legacy notify group
 whose notify action is gone; alert_prune removes an alert's notifiers whose notify action is gone;
 helper_source_prune removes the gone sources of a YAML helper that reads a list of them;
-alert_entity_replace and helper_source_replace write the entity an administrator picked in place of one
-that is gone. Each planner runs in the executor over the files as they are now and is given what it
+alert_entity_replace, helper_source_replace and template_reference_replace write what an administrator
+picked in place of one that is gone. Each planner runs in the executor over the files as they are now and is given what it
 needs from the running Home Assistant.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from difflib import SequenceMatcher
 import json
 import re
@@ -28,6 +28,7 @@ from homeassistant.util import slugify
 from homeassistant.helpers.entityfilter import INCLUDE_EXCLUDE_BASE_FILTER_SCHEMA, convert_include_exclude_filter
 
 from ..health.frontend_code import remote_address
+from ..health.reference_checks import entity_references, id_references
 from ..health.setting_references import HELPER_DOMAINS, HELPER_ENTITY_DOMAIN, HELPER_SOURCES, source_spots
 from ..yaml_includes import CONFIGURATION_YAML
 from .health_repair_yaml import (
@@ -384,6 +385,21 @@ def plan_helper_source_prune(hass: HomeAssistant, entity_id: str, registered: tu
 
 # alert_entity_replace and helper_source_replace: a value the administrator picked ------------------
 
+def _write_pick(text: str, entry: Any, at: list, steps: Sequence[str | int], choice: str) -> str:
+    """The file with ``choice`` at one spot of ``entry``, which is written at ``at``. One item of a list written on
+    one line has no line of its own to change, so that list is written again with the pick in its place."""
+    try:
+        return patch_repair_text(text, "set", [*at, *steps], choice)
+    except RepairRefused:
+        held: Any = entry
+        for step in steps[:-1]:
+            held = held[step]
+        if not isinstance(held, list) or not all(isinstance(item, str) for item in held):
+            raise
+        items = [choice if index == steps[-1] else item for index, item in enumerate(held)]
+        return patch_repair_text(text, "set", [*at, *steps[:-1]], json.dumps(items, ensure_ascii=False))
+
+
 def plan_alert_entity_replace(hass: HomeAssistant, object_id: str, choice: str, known: Collection[str]) -> Edit:
     """Point ``alert.<object_id>`` at the entity the administrator picked, in place of a watched entity that is
     gone. Home Assistant has no alert reload, so the change waits for a restart."""
@@ -442,7 +458,7 @@ def plan_helper_source_replace(hass: HomeAssistant, object_id: str, registered: 
             return platform == registered[0] and entry.get("unique_id") == registered[1]
         return slugify(str(entry.get("name") or (key if isinstance(key, str) else ""))) == name
 
-    found: list[tuple[Mount, str, int | str, list[tuple[str | int, ...]]]] = []
+    found: list[tuple[Mount, str, int | str, dict, list[tuple[str | int, ...]]]] = []
     refusal: RepairRefused | None = None
     for item in domains:
         try:
@@ -455,18 +471,18 @@ def plan_helper_source_replace(hass: HomeAssistant, object_id: str, registered: 
             spots = [steps for source in sources or () for steps, value in source_spots(entry, source)
                      if value.lower() == missing.lower()]
             if spots and named(platform, key, entry):
-                found.append((mount, platform, key, spots))
+                found.append((mount, platform, key, entry, spots))
     if len(found) != 1:
         raise refusal or RepairRefused("No helper written exactly once in configuration.yaml or the file its domain "
                                        "loads still reads the missing entity. Run the checkup again.")
-    mount, platform, key, spots = found[0]
+    mount, platform, key, entry, spots = found[0]
     if missing.lower() in known:
         raise RepairRefused("This helper's source exists again.")
     if choice not in known or choice == object_id or choice.partition(".")[0] != missing.lower().partition(".")[0]:
         raise RepairRefused("The chosen entity does not exist, or is of another type.")
     after = mount.text
     for steps in spots:
-        after = patch_repair_text(after, "set", [*mount.prefix, key, *steps], choice)
+        after = _write_pick(after, entry, [*mount.prefix, key], steps, choice)
     check_repair_edit(mount, after)
     restart = platform not in reloadable
     waits = {"restart_required": True} if restart else {}
@@ -492,8 +508,9 @@ def replacement_choices(missing: str, entity_ids: Collection[str], exclude: Coll
 # YAML template entries -------------------------------------------------------------------------
 
 # Keys of a template entry that hold its trigger and actions, not the entities it makes. A spot under one
-# stays a hand edit: what an action names it can drive, which needs every such entity in the key's write
-# scope, wider than a Health grant reaches.
+# is never the agent's to change: what an action names it can drive, which needs every such entity in the key's
+# write scope, wider than a Health grant reaches. An ID there is replaced by the administrator's pick
+# (plan_template_reference_replace).
 _TEMPLATE_LOGIC_KEYS = frozenset({"trigger", "triggers", "condition", "conditions", "action", "actions", "variables"})
 _SPOT_STEP = re.compile(r"([^.\[\]]+)|\[(\d+)\]")
 
@@ -529,13 +546,9 @@ def _entry_makes(entry: dict, entity_id: str, unique_id: str | None) -> bool:
     return False
 
 
-def plan_template_spots(hass: HomeAssistant, entity_id: str, unique_id: str | None,
-                        spots: Collection[str]) -> tuple[str, list[str]]:
-    """The file and the YAML paths of a template entry's spots that hold text, for an agent fix of them.
-
-    Refused unless the entry is written exactly once in configuration.yaml or the one file template loads,
-    and every spot is a text value in the definition of an entity it makes, never under its triggers,
-    conditions, actions or variables: a fix may only set text at these paths."""
+def _template_entry(hass: HomeAssistant, entity_id: str, unique_id: str | None) -> tuple[Mount, int, dict]:
+    """The file, position and text of the one template entry that makes ``entity_id``; refused unless it is
+    written exactly once in configuration.yaml or the one file template loads."""
     mount = locate_domain(hass, "template")
     entries = mount.value()
     if not mount.present or not isinstance(entries, list):
@@ -545,11 +558,63 @@ def plan_template_spots(hass: HomeAssistant, entity_id: str, unique_id: str | No
     if len(matches) != 1:
         raise RepairRefused("This template entity is not written exactly once in configuration.yaml or the file "
                             "template loads.")
-    index = matches[0]
+    return mount, matches[0], entries[matches[0]]
+
+
+def _device_automation(node: Any) -> bool:
+    """Whether a step is a device trigger, condition or action, whose type belongs to the device it names."""
+    return isinstance(node, dict) and ("device" in (node.get("trigger"), node.get("platform"), node.get("condition"))
+                                       or all(key in node for key in ("device_id", "domain", "type")))
+
+
+def plan_template_reference_replace(hass: HomeAssistant, entity_id: str, unique_id: str | None, kind: str, missing: str,
+                                    choice: str, label: str, known: Collection[str],
+                                    after_write: Callable[..., Any] | None = None) -> Edit:
+    """Write the entity, device, area, floor or label (``kind``) the administrator picked wherever the template entry
+    that makes ``entity_id`` names ``missing`` by its ID, then reload templates.
+
+    ``label`` names the pick for Review, and ``known`` holds every ID of that kind there is now. A device
+    trigger, condition or action is refused: its type and entity belong to the device it names."""
+    mount, index, entry = _template_entry(hass, entity_id, unique_id)
+    if missing in known:
+        raise RepairRefused("What this finding names exists again.")
+    if choice not in known:
+        raise RepairRefused("The chosen replacement does not exist.")
+    named = entity_references(entry) if kind == "entity" else id_references(entry)
+    after, spots = mount.text, 0
+    for path, found, ident in named:
+        if found != kind or (ident.lower() if kind == "entity" else ident) != missing:
+            continue
+        if (steps := _spot_steps(path)) is None:
+            raise RepairRefused("A spot this finding names cannot be located exactly; edit it by hand.")
+        step: Any = entry
+        for at in steps[:-2] if isinstance(steps[-1], int) else steps[:-1]:
+            step = step[at]
+        if _device_automation(step):
+            raise RepairRefused("A device trigger, condition or action depends on its device; choose a new one by hand.")
+        after, spots = _write_pick(after, entry, [*mount.prefix, index], steps, choice), spots + 1
+    if not spots:
+        raise RepairRefused("The template entry no longer names what is missing. Run the checkup again.")
+    check_repair_edit(mount, after)
+    return Edit("template_reference_replace", f"{entity_id}:{kind}:{missing}", mount.path, mount.rel, mount.text, after,
+                summary_params={"entity": entity_id, "value": label, "file": mount.rel},
+                preview={"entity": entity_id, "kind": kind, "replaced": missing, "with": label, "spots": spots},
+                result={"entity": entity_id, "kind": kind, "replaced": missing, "with": choice, "spots": spots},
+                version_op="set", version_subject=entity_id, chosen=choice, after_write=after_write)
+
+
+def plan_template_spots(hass: HomeAssistant, entity_id: str, unique_id: str | None,
+                        spots: Collection[str]) -> tuple[str, list[str]]:
+    """The file and the YAML paths of a template entry's spots that hold text, for an agent fix of them.
+
+    Refused unless the entry is written exactly once in configuration.yaml or the one file template loads,
+    and every spot is a text value in the definition of an entity it makes, never under its triggers,
+    conditions, actions or variables: a fix may only set text at these paths."""
+    mount, index, entry = _template_entry(hass, entity_id, unique_id)
     paths: list[str] = []
     for spot in spots:
         steps = _spot_steps(spot)
-        node: Any = entries[index]
+        node: Any = entry
         for step in steps or []:
             if isinstance(step, int) and isinstance(node, list) and step < len(node):
                 node = node[step]

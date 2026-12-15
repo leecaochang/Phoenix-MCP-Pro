@@ -82,7 +82,7 @@ EDITION_SPEC = EditionSpec(
         "pro/files.py::_execute_write_file": "frontend.reload_themes after a theme file is written; no entity target",
         "pro/health_core_settings.py::_reload_core_config": "homeassistant.reload_core_config after a Health repair set a core setting; no entity target",
         "pro/yaml_files.py::_reload_health_templates": "template.reload after a Health grant's approved patch of a YAML template entry; no entity target",
-        "pro/health_repairs.py::_reload_domain": "<integration>.reload (group, min_max) after a Health repair removed missing group members or helper sources; no entity target",
+        "pro/health_repairs.py::_reload_domain": "<integration>.reload (group, or a YAML helper's) after a Health repair removed or replaced missing members or sources; no entity target",
         "pro/health_repairs.py::_reload_core_config": "homeassistant.reload_core_config after a Health repair removed customize entries; no entity target",
     },
     file_writers={
@@ -95,6 +95,7 @@ EDITION_SPEC = EditionSpec(
             "removes an include-folder file that held one deleted automation, script or scene",
         ("pro.split_authoring", "create_hand_written_file"):
             "writes a new automation, script or scene file into a folder configuration.yaml includes",
+        ("pro.integration_remove", "remove_folder"): "deletes an unused custom integration's folder for a Health repair",
         ("pro.health_secret_move", "_write_secrets"): "adds a Health repair's moved credentials to the main secrets.yaml",
         ("pro.health_secret_move", "_remove_secrets"):
             "removes a secrets.yaml a Health repair created, when the move's second write failed",
@@ -122,7 +123,7 @@ EDITION_SPEC = EditionSpec(
     health_repair_actions=("recorder_exclude", "recorder_keep_days", "group_prune", "trusted_networks_remove", "secret_move",
                            "remote_code_remove", "resource_remove", "core_country", "core_currency", "core_unit_system",
                            "reinstall_integration", "customize_prune", "notify_group_prune", "alert_prune",
-                           "helper_source_prune", "alert_entity_replace", "helper_source_replace"),
+                           "helper_source_prune", "alert_entity_replace", "helper_source_replace", "integration_remove"),
     health_repair_text=(
         "Phoenix MCP Pro adds recorder_exclude, which adds the entity to the Recorder's excluded entities; "
         "recorder_keep_days, which shortens a longer recorder purge_keep_days to the 10-day default; "
@@ -141,8 +142,9 @@ EDITION_SPEC = EditionSpec(
         "notify group's members whose notify action is gone and reloads groups. alert_prune removes an alert's "
         "notifiers whose notify action is gone; it takes effect after a restart. helper_source_prune removes the "
         "gone source entities of a YAML min_max or group helper and reloads that integration. alert_entity_replace "
-        "and helper_source_replace point an alert or a single-source YAML helper at the entity an administrator "
-        "picked in the Health panel, in place of one that is gone; you cannot choose it, so ask the person to pick "
-        "it there."
+        "and helper_source_replace point an alert or a YAML helper at the entity an administrator picked in the Health "
+        "panel, in place of one that is gone; you cannot choose it, so ask the person to pick it there. "
+        "integration_remove deletes the folder of a custom integration that nothing uses and that was installed by "
+        "hand; it cannot be restored."
     ),
 )

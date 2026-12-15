@@ -231,6 +231,8 @@ class Edit:
     # A value the administrator picked that the edit writes: bound into what Review approved, so a pick
     # changed after Review refuses the approved run.
     chosen: str = ""
+    # The approval summary when one action has several, as a change that waits for a restart; the action's otherwise.
+    summary: str = ""
 
     @property
     def binding(self) -> str:
@@ -240,7 +242,7 @@ class Edit:
     def diff(self) -> dict[str, Any]:
         """What Review shows: the whole file before and after, credentials masked."""
         return {
-            "kind": "yaml_diff", **_summary(f"health_repair.{self.action}", **self.summary_params),
+            "kind": "yaml_diff", **_summary(f"health_repair.{self.summary or self.action}", **self.summary_params),
             "target": {"type": "file", "id": self.rel, "label": self.rel},
             "before": _as_written(self.before), "after": _as_written(self.after),
             "preview": {"file": self.rel, **self.preview},

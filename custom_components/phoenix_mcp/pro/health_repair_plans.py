@@ -9,8 +9,10 @@ removes one address on another site from ``frontend: extra_module_url`` (or its 
 ``lovelace: resources`` or ``panel_custom``; customize_prune removes ``homeassistant: customize:``
 entries for entities that are gone; notify_group_prune removes the members of a legacy notify group
 whose notify action is gone; alert_prune removes an alert's notifiers whose notify action is gone;
-helper_source_prune removes the gone sources of a YAML helper that reads a list of them. Each planner runs in the executor over the files as they are now and is
-given what it needs from the running Home Assistant.
+helper_source_prune removes the gone sources of a YAML helper that reads a list of them;
+alert_entity_replace and helper_source_replace write the entity an administrator picked in place of one
+that is gone. Each planner runs in the executor over the files as they are now and is given what it
+needs from the running Home Assistant.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from homeassistant.util import slugify
 from homeassistant.helpers.entityfilter import INCLUDE_EXCLUDE_BASE_FILTER_SCHEMA, convert_include_exclude_filter
 
 from ..health.frontend_code import remote_address
+from ..health.setting_references import HELPER_DOMAINS, HELPER_ENTITY_DOMAIN, HELPER_SOURCES, source_spots
 from ..yaml_includes import CONFIGURATION_YAML
 from .health_repair_yaml import (
     Edit, Mount, RepairRefused, block_list, check_repair_edit, locate_domain, packages_may_define, parse_repair_yaml,
@@ -381,20 +384,6 @@ def plan_helper_source_prune(hass: HomeAssistant, entity_id: str, registered: tu
 
 # alert_entity_replace and helper_source_replace: a value the administrator picked ------------------
 
-# Single-source YAML helper platforms, by (domain, platform), and the key holding that source.
-HELPER_SINGLE_SOURCES = {
-    ("sensor", "derivative"): "source", ("sensor", "integration"): "source", ("sensor", "statistics"): "entity_id",
-    ("sensor", "filter"): "entity_id", ("sensor", "history_stats"): "entity_id",
-    ("binary_sensor", "threshold"): "entity_id",
-}
-
-
-def _replace_scalar(mount: Mount, path: list, choice: str) -> str:
-    after = patch_repair_text(mount.text, "set", path, choice)
-    check_repair_edit(mount, after)
-    return after
-
-
 def plan_alert_entity_replace(hass: HomeAssistant, object_id: str, choice: str, known: Collection[str]) -> Edit:
     """Point ``alert.<object_id>`` at the entity the administrator picked, in place of a watched entity that is
     gone. Home Assistant has no alert reload, so the change waits for a restart."""
@@ -409,7 +398,8 @@ def plan_alert_entity_replace(hass: HomeAssistant, object_id: str, choice: str, 
         raise RepairRefused("The entity this alert watches exists again.")
     if choice not in known or choice.lower() == watched.lower():
         raise RepairRefused("The chosen entity does not exist.")
-    after = _replace_scalar(mount, [*mount.prefix, object_id, "entity_id"], choice)
+    after = patch_repair_text(mount.text, "set", [*mount.prefix, object_id, "entity_id"], choice)
+    check_repair_edit(mount, after)
     return Edit("alert_entity_replace", object_id, mount.path, mount.rel, mount.text, after,
                 summary_params={"alert": f"alert.{object_id}", "entity_id": choice, "file": mount.rel},
                 preview={"alert": f"alert.{object_id}", "replaced": watched, "with": choice, "restart_required": True},
@@ -417,45 +407,76 @@ def plan_alert_entity_replace(hass: HomeAssistant, object_id: str, choice: str, 
                 version_op="set", version_subject=f"alert.{object_id}.entity_id", restart=True, chosen=choice)
 
 
-def plan_helper_source_replace(hass: HomeAssistant, entity_id: str, registered: tuple[str, str | None] | None,
-                               choice: str, known: Collection[str],
+def _yaml_helpers(mount: Mount) -> list[tuple[str, int | str, dict]]:
+    """(platform, index or key, entry) for each helper Health reads that this file writes under its domain."""
+    value = mount.value() if mount.present else None
+    items: list[tuple[int | str, Any]] = (
+        list(value.items()) if isinstance(value, dict) and mount.domain in HELPER_DOMAINS
+        else list(enumerate(value)) if isinstance(value, list) else [])
+    helpers = [(mount.domain if mount.domain in HELPER_DOMAINS else str(entry.get("platform")), key, entry)
+               for key, entry in items if isinstance(entry, dict)]
+    return [item for item in helpers if item[0] in HELPER_DOMAINS or (mount.domain, item[0]) in HELPER_SOURCES]
+
+
+def plan_helper_source_replace(hass: HomeAssistant, object_id: str, registered: tuple[str, str | None] | None,
+                               missing: str, choice: str, known: Collection[str], reloadable: Collection[str],
                                after_write: Callable[..., Any] | None = None) -> Edit:
-    """Point the single-source YAML helper behind ``entity_id`` at the entity the administrator picked, in place
-    of a source that is gone, then reload its integration."""
-    domain, _, object_id = entity_id.partition(".")
-    mount = locate_domain(hass, domain)
-    entries = mount.value()
-    if not mount.present or not isinstance(entries, list):
-        raise RepairRefused(f"{domain} is not written as a list in configuration.yaml or the file {domain} loads.")
+    """Point one YAML helper at the entity the administrator picked, wherever it reads ``missing``, which is gone.
 
-    def written(entry: dict) -> bool:
-        if (domain, entry.get("platform")) not in HELPER_SINGLE_SOURCES:
-            return False
+    ``object_id`` is the finding's: the helper's entity, with ``registered`` its (platform, unique id), or
+    ``domain.platform:key`` for a helper no one entity stands for. The helper must be written exactly once.
+    An integration in ``reloadable`` is reloaded; any other change waits for a restart."""
+    place, _, written_key = object_id.partition(":")
+    domain, _, name = place.partition(".")
+    if written_key:
+        domains = [domain]
+    elif registered is not None:
+        domains = [registered[0] if registered[0] in HELPER_DOMAINS else domain]
+    else:
+        domains = [domain, *(item for item, made in HELPER_ENTITY_DOMAIN.items() if made == domain)]
+
+    def named(platform: str, key: int | str, entry: dict) -> bool:
+        if written_key:  # a list position counts packages too, so the gone entity tells list entries apart
+            return platform == name and (isinstance(key, int) or key == written_key)
         if registered is not None and registered[1] is not None:
-            return entry.get("platform") == registered[0] and entry.get("unique_id") == registered[1]
-        return slugify(str(entry.get("name") or "")) == object_id
+            return platform == registered[0] and entry.get("unique_id") == registered[1]
+        return slugify(str(entry.get("name") or (key if isinstance(key, str) else ""))) == name
 
-    matches = [index for index, entry in enumerate(entries) if isinstance(entry, dict) and written(entry)]
-    if len(matches) != 1:
-        raise RepairRefused("This helper is not written exactly once in configuration.yaml or the file "
-                            f"{domain} loads, or it reads more than one source.")
-    index = matches[0]
-    platform = str(entries[index]["platform"])
-    key = HELPER_SINGLE_SOURCES[(domain, platform)]
-    source = entries[index].get(key)
-    if not isinstance(source, str):
-        raise RepairRefused("This helper's source is not written as one entity ID.")
-    if source.lower() in known:
+    found: list[tuple[Mount, str, int | str, list[tuple[str | int, ...]]]] = []
+    refusal: RepairRefused | None = None
+    for item in domains:
+        try:
+            mount = locate_domain(hass, item)
+        except RepairRefused as exc:
+            refusal = refusal or exc
+            continue
+        for platform, key, entry in _yaml_helpers(mount):
+            sources = HELPER_DOMAINS.get(platform) if item in HELPER_DOMAINS else HELPER_SOURCES.get((item, platform))
+            spots = [steps for source in sources or () for steps, value in source_spots(entry, source)
+                     if value.lower() == missing.lower()]
+            if spots and named(platform, key, entry):
+                found.append((mount, platform, key, spots))
+    if len(found) != 1:
+        raise refusal or RepairRefused("No helper written exactly once in configuration.yaml or the file its domain "
+                                       "loads still reads the missing entity. Run the checkup again.")
+    mount, platform, key, spots = found[0]
+    if missing.lower() in known:
         raise RepairRefused("This helper's source exists again.")
-    if choice not in known or choice == entity_id:
-        raise RepairRefused("The chosen entity does not exist.")
-    after = _replace_scalar(mount, [*mount.prefix, index, key], choice)
-    return Edit("helper_source_replace", entity_id, mount.path, mount.rel, mount.text, after,
-                summary_params={"helper": entity_id, "entity_id": choice, "file": mount.rel},
-                preview={"helper": entity_id, "replaced": source, "with": choice},
-                result={"helper": entity_id, "replaced": source, "with": choice},
-                version_op="set", version_subject=f"{entity_id}.{key}", chosen=choice,
-                after_write=None if after_write is None else (lambda hass: after_write(hass, platform)))
+    if choice not in known or choice == object_id or choice.partition(".")[0] != missing.lower().partition(".")[0]:
+        raise RepairRefused("The chosen entity does not exist, or is of another type.")
+    after = mount.text
+    for steps in spots:
+        after = patch_repair_text(after, "set", [*mount.prefix, key, *steps], choice)
+    check_repair_edit(mount, after)
+    restart = platform not in reloadable
+    waits = {"restart_required": True} if restart else {}
+    return Edit("helper_source_replace", object_id, mount.path, mount.rel, mount.text, after,
+                summary_params={"helper": object_id, "entity_id": choice, "file": mount.rel},
+                preview={"helper": object_id, "replaced": missing, "with": choice, **waits},
+                result={"helper": object_id, "replaced": missing, "with": choice, **waits},
+                version_op="set", version_subject=object_id, chosen=choice, restart=restart,
+                summary="helper_source_replace_restart" if restart else "",
+                after_write=None if restart or after_write is None else (lambda hass: after_write(hass, platform)))
 
 
 def replacement_choices(missing: str, entity_ids: Collection[str], exclude: Collection[str],

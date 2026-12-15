@@ -11,6 +11,9 @@ reinstall_integration is no YAML edit: for an integration that cannot set up bec
 missing or unreadable, the Marketplace downloads the installed version again (integration_reinstall),
 and Home Assistant loads it at the next restart.
 
+integration_remove deletes the folder of a custom integration nothing uses and no store installed
+(integration_remove).
+
 recorder_exclude, group_prune, customize_prune, notify_group_prune, alert_prune, helper_source_prune,
 trusted_networks_remove and remote_code_remove edit one file (health_repair_plans); secret_move writes the file and secrets.yaml (health_secret_move).
 resource_remove takes out a dashboard resource whose file is gone or that loads a card another one
@@ -41,11 +44,13 @@ from ..config_recovery import ConfigurationRecoveryError
 from ..data import PhoenixData
 from ..edition import register_health_finding_fixer, register_health_repair
 from ..edition_types import HealthRepair, HealthRepairFailed
+from ..health.custom_code import UNUSED_INTEGRATION
 from ..health.findings import Finding
 from ..health.fixes import security_fix
 from ..health.reference_checks import resource_file, resource_key
 from ..health.frontend_code import OBJECT_KIND as FRONTEND_CODE, PROBLEM as REMOTE_CODE
 from ..health.frontend_code import _module_urls, _own_hosts, _panel_urls, remote_address
+from ..health.setting_references import HELPER_DOMAINS, HELPER_SOURCES
 from ..request_authority import AuthorityChangedError, check_request_authority, request_authority
 from ..rules_gate import fire_rule_blocked_event
 from ..helpers import content_hash
@@ -62,6 +67,7 @@ from .health_repair_plans import (
 from .health_core_settings import ACTION_FIELDS, ISSUE_ACTIONS, can_change_core, plan_core_setting, proposed
 from .health_repair_yaml import RepairBlocked, RepairRefused
 from .health_secret_move import plan_secret_move
+from .integration_remove import plan_integration_remove
 from .integration_reinstall import Reinstall, ReinstallRefused, guardrail_blocked, guardrail_refusal, plan_reinstall
 
 _LOGGER = logging.getLogger(__name__)
@@ -224,15 +230,20 @@ async def _alert_entity_replace(target: str, hass: HomeAssistant, data: Any, fin
 async def _helper_source_replace(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
     entry = er.async_get(hass).async_get(target)
     registered = (entry.platform, entry.unique_id) if entry is not None else None
+    missing = _gone_part(finding, data, "helper_source_missing", target, None)
+    if missing is None:
+        raise RepairRefused("This finding names no gone entity to replace.")
     if finding is not None:
-        choices, _total = _choices(hass, _gone_part(finding, data, "helper_source_missing", target, None), {target})
+        choices, _total = _choices(hass, missing, {target})
         if not choices:
             raise RepairRefused("No entity could replace it.")
         choice = choices[0]
     else:
         choice = _picked(data, "helper_source_replace", target)
-    return await hass.async_add_executor_job(plan_helper_source_replace, hass, target, registered, choice,
-                                             _known_entities(hass), _reload_domain)
+    platforms = {platform for _domain, platform in HELPER_SOURCES} | set(HELPER_DOMAINS)
+    reloadable = frozenset(platform for platform in platforms if hass.services.has_service(platform, "reload"))
+    return await hass.async_add_executor_job(plan_helper_source_replace, hass, target, registered, missing, choice,
+                                             _known_entities(hass), reloadable, _reload_domain)
 
 
 async def _trusted_networks_remove(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
@@ -413,6 +424,10 @@ async def _reinstall(target: str, hass: HomeAssistant, data: Any, finding: Findi
         raise RepairRefused(str(err)) from None
 
 
+async def _integration_remove(target: str, hass: HomeAssistant, data: Any, finding: Finding | None) -> Any:
+    return await plan_integration_remove(hass, target)
+
+
 PLANS: dict[str, Plan] = {
     "recorder_exclude": _recorder_exclude,
     "recorder_keep_days": _recorder_keep_days,
@@ -428,6 +443,7 @@ PLANS: dict[str, Plan] = {
     "remote_code_remove": _remote_code_remove,
     "resource_remove": _resource_remove,
     "reinstall_integration": _reinstall,
+    "integration_remove": _integration_remove,
     **{action: _core_setting(action) for action in ACTION_FIELDS},
 }
 
@@ -479,8 +495,11 @@ def _offer(hass: HomeAssistant, finding: Finding) -> tuple[str, str] | None:
         watched_gone = any(isinstance(part, dict) and part.get("field") == "entity_id"
                            for part in finding.evidence.get("missing_parts") or [])
         return ("alert_entity_replace" if watched_gone else "alert_prune"), finding.object_id.removeprefix("alert.")
-    if finding.problem == "helper_source_missing" and finding.manual == "yaml_edit" and finding.object_kind == "entity":
-        return "helper_source_prune", finding.object_id
+    if finding.problem == "helper_source_missing" and finding.manual == "yaml_edit":
+        # A helper no one entity stands for, such as a trend with several sensors, is found by the entity it lost.
+        return ("helper_source_prune" if finding.object_kind == "entity" else "helper_source_replace"), finding.object_id
+    if finding.problem == UNUSED_INTEGRATION and finding.manual == "remove_unused_integration":
+        return "integration_remove", finding.object_id
     if finding.problem == "exposure_trusted_networks" and finding.manual == "yaml_edit":
         return "trusted_networks_remove", finding.object_id
     if finding.problem in ("secret_in_yaml", "secret_in_url") and finding.manual == "use_secrets":
@@ -543,13 +562,13 @@ async def offer_health_repairs(hass: HomeAssistant, data: Any, findings: list[Fi
         action, target = offered
         try:
             try:
-                await PLANS[action](target, hass, data, finding)
+                planned = await PLANS[action](target, hass, data, finding)
             except RepairRefused:
                 # A helper reading one source cannot lose it: the administrator picks a new one instead.
                 if action != "helper_source_prune":
                     raise
                 action = "helper_source_replace"
-                await PLANS[action](target, hass, data, finding)
+                planned = await PLANS[action](target, hass, data, finding)
         except RepairBlocked as exc:
             # The administrator can clear this one: say which line of which file stops the repair.
             finding.evidence["repair_blocked"] = {"file": exc.rel, **({"line": exc.line} if exc.line else {})}
@@ -564,7 +583,8 @@ async def offer_health_repairs(hass: HomeAssistant, data: Any, findings: list[Fi
             missing = _gone_part(finding, data, finding.problem, finding.object_id,
                                  "entity_id" if action == "alert_entity_replace" else None)
             choices, total = _choices(hass, missing, {finding.object_id})
-            fix.update({"choose": True, "choices": choices, "choices_total": total})
+            fix.update({"choose": True, "choices": choices, "choices_total": total, "replaces": missing,
+                        "restart": planned.restart})
         finding.fix = fix
         finding.manual = None
 

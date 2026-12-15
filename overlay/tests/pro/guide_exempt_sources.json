@@ -18,6 +18,7 @@
   "custom_components/phoenix_mcp/pro/health_repair_yaml.py": "topic.healthChecks (YAML repairs) describes it.",
   "custom_components/phoenix_mcp/pro/health_repairs.py": "topic.healthChecks (YAML repairs) describes it.",
   "custom_components/phoenix_mcp/pro/health_secret_move.py": "topic.healthChecks (YAML repairs) describes it.",
+  "custom_components/phoenix_mcp/pro/integration_remove.py": "topic.healthChecks (Tidy-ups) describes removing an unused custom integration.",
   "custom_components/phoenix_mcp/pro/integration_reinstall.py": "topic.healthChecks and topic.pro describe reinstalling an integration.",
   "custom_components/phoenix_mcp/pro/ownership.py": "topic.pro (switching editions) describes it.",
   "custom_components/phoenix_mcp/pro/registration.py": "Build plumbing: names what Pro adds; topic.pro describes the result.",

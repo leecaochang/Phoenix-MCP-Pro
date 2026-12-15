@@ -9,13 +9,17 @@ refusing the protected keys these repairs may touch.
 
 from __future__ import annotations
 
+from functools import partial
 import json
 import logging
 import os
+from pathlib import Path
+import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from homeassistant import loader
 from homeassistant.auth.providers import auth_provider_from_config
 from homeassistant.components.config import core as config_core
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, DATA_PANELS
@@ -25,22 +29,23 @@ from homeassistant.util.file import WriteError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util.dt import utcnow
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.phoenix_mcp import catalog_text
 from custom_components.phoenix_mcp.access_key_store import AccessKeyRecord, PermissionTree
 from custom_components.phoenix_mcp.audit import AuditLog
-from custom_components.phoenix_mcp.const import HEALTH_SECURITY_FIX_TOOL
+from custom_components.phoenix_mcp.const import DOMAIN, HEALTH_SECURITY_FIX_TOOL
 from custom_components.phoenix_mcp.data import PhoenixData
 from custom_components.phoenix_mcp.edition import EDITION, HEALTH_FINDING_FIXERS, HEALTH_REPAIRS
 from custom_components.phoenix_mcp.edition_types import HealthRepairFailed
 from custom_components.phoenix_mcp.health import security_fix
 from custom_components.phoenix_mcp.health.agent import security_fix_tool
 from custom_components.phoenix_mcp.health.findings import Finding
-from custom_components.phoenix_mcp.health.fixes import FIX_KINDS
+from custom_components.phoenix_mcp.health.fixes import FIX_KINDS, health_call_refusal
 from custom_components.phoenix_mcp.health.manager import HealthManager
 from custom_components.phoenix_mcp.health.scan import build_scope
 from custom_components.phoenix_mcp.health.store import HealthStore
-from custom_components.phoenix_mcp.pro import health_repair_yaml, health_repairs, health_secret_move
+from custom_components.phoenix_mcp.pro import health_repair_yaml, health_repairs, health_secret_move, integration_remove
 from custom_components.phoenix_mcp.rate_limiter import RateLimiter
 from custom_components.phoenix_mcp.tool_dispatch import _call_tool, async_execute_approved_tool
 from custom_components.phoenix_mcp.tools.config_files import _file_change_hash
@@ -50,7 +55,8 @@ from custom_components.phoenix_mcp.ws_dispatch import LovelaceResources
 ACTIONS = ("recorder_exclude", "recorder_keep_days", "group_prune", "trusted_networks_remove", "secret_move", "remote_code_remove",
            "resource_remove",
            "core_country", "core_currency", "core_unit_system", "reinstall_integration", "customize_prune",
-           "notify_group_prune", "alert_prune", "helper_source_prune", "alert_entity_replace", "helper_source_replace")
+           "notify_group_prune", "alert_prune", "helper_source_prune", "alert_entity_replace", "helper_source_replace",
+           "integration_remove")
 
 # Approval summaries the core catalog does not carry yet; a no-op once it does.
 _SUMMARIES = {
@@ -712,15 +718,17 @@ async def test_helper_source_prune_finds_a_registered_helper_by_its_unique_id(ha
 
 
 async def test_helper_source_prune_leaves_a_single_source_or_every_source_gone_to_a_choice(hass, config, data):
+    """With nothing to choose from, the step stays manual; with a sensor to choose, the pick is offered."""
     _write(config, "configuration.yaml", HELPERS)
     hass.states.async_set("sensor.rain_rate", "0")
     assert (await _offered(hass, data, _helper("sensor.rain_rate", ["sensor.old_rain_total"]))).fix is None
     hass.states.async_set("sensor.shed_highest_temperature", "12")
-    assert (await _offered(hass, data, _helper("sensor.shed_highest_temperature",
-                                                ["sensor.shed_temperature", "sensor.shed_old_probe"]))).fix is None
+    every = await _offered(hass, data, _helper("sensor.shed_highest_temperature",
+                                               ["sensor.shed_temperature", "sensor.shed_old_probe"]))
+    assert (every.fix["kind"], every.fix["replaces"]) == ("security_helper_source_replace", "sensor.shed_temperature")
     yaml_only = _finding("references", "helper_source_missing", "yaml_helper", "sensor.min_max:0", "yaml_edit",
                          evidence={"missing_parts": [{"field": "entity_ids", "value": "sensor.shed_old_probe"}]})
-    assert (await _offered(hass, data, yaml_only)).fix is None
+    assert (await _offered(hass, data, yaml_only)).fix["kind"] == "security_helper_source_replace"
 
 
 # alert_entity_replace and helper_source_replace (the administrator picks the replacement) -------
@@ -814,6 +822,226 @@ async def test_a_single_source_helper_reads_the_picked_entity_and_reloads(hass, 
     assert outcome == "allowed", result
     assert _read(config, "configuration.yaml") == REPLACE.replace("sensor.old_rain_total", "sensor.rain_total")
     assert json.loads(_text(result))["reloaded"] is True and reloads == ["derivative"]
+
+
+# Each helper Health reads: where it is written, the finding's object, the gone source, and the pick.
+EVERY_HELPER = """\
+utility_meter:
+  daily_water:
+    source: sensor.gone_water
+    cycle: daily
+  tariff_water:
+    source: sensor.gone_tariff
+    tariffs: [peak, night]
+compensation:
+  pool_level:
+    source: sensor.gone_level
+    data_points: [[1.0, 2.0], [2.0, 4.0]]
+generic_hygrostat:
+  - name: Cellar
+    humidifier: switch.gone_humidifier
+    target_sensor: sensor.cellar_humidity
+sensor:
+  - platform: integration
+    name: Pump Energy
+    source: sensor.gone_power
+  - platform: mold_indicator
+    name: Attic Mold
+    indoor_temp_sensor: sensor.gone_attic
+    indoor_humidity_sensor: sensor.attic_humidity
+    outdoor_temp_sensor: sensor.gone_attic
+binary_sensor:
+  - platform: trend
+    sensors:
+      rising:
+        entity_id: sensor.gone_pressure
+      falling:
+        entity_id: sensor.pressure
+  - platform: bayesian
+    name: In Bed
+    prior: 0.2
+    observations:
+      - platform: state
+        entity_id: binary_sensor.gone_bed
+        to_state: "on"
+        prob_given_true: 0.9
+        prob_given_false: 0.1
+climate:
+  - platform: generic_thermostat
+    name: Study
+    heater: switch.gone_heater
+    target_sensor: sensor.study_temperature
+"""
+
+
+@pytest.mark.parametrize(("kind", "object_id", "gone", "pick", "platform"), [
+    ("entity", "sensor.daily_water", "sensor.gone_water", "sensor.water", "utility_meter"),
+    ("yaml_helper", "utility_meter.utility_meter:tariff_water", "sensor.gone_tariff", "sensor.water", "utility_meter"),
+    ("yaml_helper", "compensation.compensation:pool_level", "sensor.gone_level", "sensor.level", "compensation"),
+    ("entity", "humidifier.cellar", "switch.gone_humidifier", "switch.cellar_dryer", "generic_hygrostat"),
+    ("entity", "sensor.pump_energy", "sensor.gone_power", "sensor.pump_power", "integration"),
+    ("entity", "sensor.attic_mold", "sensor.gone_attic", "sensor.attic", "mold_indicator"),
+    ("yaml_helper", "binary_sensor.trend:0", "sensor.gone_pressure", "sensor.pressure_new", "trend"),
+    ("entity", "binary_sensor.in_bed", "binary_sensor.gone_bed", "binary_sensor.bed", "bayesian"),
+    ("entity", "climate.study", "switch.gone_heater", "switch.study_heater", "generic_thermostat"),
+])
+@pytest.mark.parametrize("reloads", [True, False], ids=["reloads", "waits_for_a_restart"])
+async def test_every_helper_health_reads_takes_the_picked_source(
+        hass, config, data, admin, kind, object_id, gone, pick, platform, reloads):
+    """Only the gone entity changes, everywhere the helper reads it. An integration with no reload action leaves
+    the change for a restart, which the grant may make only from then on."""
+    _write(config, "configuration.yaml", EVERY_HELPER)
+    for entity_id in {pick, "sensor.pressure", "sensor.cellar_humidity", "sensor.attic_humidity", "sensor.study_temperature"}:
+        hass.states.async_set(entity_id, "1")
+    if kind == "entity":
+        hass.states.async_set(object_id, "1")
+    calls = []
+    if reloads:
+        hass.services.async_register(platform, "reload", lambda call: calls.append(call.domain))
+    finding = await _offered(hass, data, _finding(
+        "references", "helper_source_missing", kind, object_id, "yaml_edit",
+        evidence={"missing_parts": [{"field": "source", "value": gone}]}))
+    assert (finding.fix["kind"], finding.fix["replaces"], finding.fix["restart"]) == (
+        "security_helper_source_replace", gone, not reloads)
+    key, _ref, outcome, approval = await _pick(hass, data, admin, finding, pick)
+    assert outcome == "pending_approval", approval
+    assert health_call_refusal(key.health_scope, "restart_ha", {}) is not None
+    result, outcome, _ = await _approve(hass, data, key, approval)
+    assert outcome == "allowed", result
+    assert _read(config, "configuration.yaml") == EVERY_HELPER.replace(gone, pick)
+    assert calls == ([platform] if reloads else []) and data.health.restart_pending is not reloads
+    live = data.store.get_access_key_by_id(key.id, include_internal=True)
+    assert (health_call_refusal(live.health_scope, "restart_ha", {}) is None) is not reloads
+
+
+async def test_a_pick_of_another_type_or_a_source_that_came_back_refuses(hass, config, data):
+    _write(config, "configuration.yaml", EVERY_HELPER)
+    plan = partial(health_repairs.plan_helper_source_replace, hass, "climate.study", None)
+    known = frozenset({"sensor.study_temperature", "switch.study_heater", "climate.study"})
+    with pytest.raises(health_repair_yaml.RepairRefused, match="another type"):
+        await hass.async_add_executor_job(plan, "switch.gone_heater", "sensor.study_temperature", known, frozenset())
+    with pytest.raises(health_repair_yaml.RepairRefused, match="exists again"):
+        await hass.async_add_executor_job(plan, "switch.gone_heater", "switch.study_heater",
+                                          known | {"switch.gone_heater"}, frozenset())
+    with pytest.raises(health_repair_yaml.RepairRefused, match="still reads"):
+        await hass.async_add_executor_job(plan, "switch.other", "switch.study_heater", known, frozenset())
+
+
+async def test_two_helpers_that_fit_the_finding_stay_manual(hass, config, data):
+    twice = "  - platform: trend\n    sensors:\n      also:\n        entity_id: sensor.gone_pressure\n"
+    _write(config, "configuration.yaml", EVERY_HELPER.replace("  - platform: bayesian\n", twice + "  - platform: bayesian\n"))
+    hass.states.async_set("sensor.pressure", "1")
+    finding = await _offered(hass, data, _finding(
+        "references", "helper_source_missing", "yaml_helper", "binary_sensor.trend:0", "yaml_edit",
+        evidence={"missing_parts": [{"field": "sensors.rising.entity_id", "value": "sensor.gone_pressure"}]}))
+    assert finding.fix is None and finding.manual == "yaml_edit"
+
+
+# integration_remove ----------------------------------------------------------------------------
+
+def _custom(config: str, domain: str, days: int = 40, **manifest) -> str:
+    folder = os.path.join(config, "custom_components", domain)
+    _write(config, f"custom_components/{domain}/manifest.json", json.dumps(
+        {"domain": domain, "name": domain.replace("_", " ").title(), "version": "0.3.0", "codeowners": [],
+         "documentation": "https://example.com", "iot_class": "local_polling", **manifest}))
+    _write(config, f"custom_components/{domain}/__init__.py", "")
+    _write(config, f"custom_components/{domain}/translations/en.json", "{}")
+    then = time.time() - days * 86400
+    for root, dirs, files in os.walk(folder):
+        for name in [*files, *dirs]:
+            os.utime(os.path.join(root, name), (then, then))
+    os.utime(folder, (then, then))
+    return folder
+
+
+async def _know(hass, config: str, *domains: str) -> None:
+    """Home Assistant's own list of custom integrations, from these folders."""
+    hass.data[loader.DATA_CUSTOM_COMPONENTS] = {
+        domain: loader.Integration(
+            hass, f"custom_components.{domain}", Path(config) / "custom_components" / domain,
+            json.loads(_read(config, f"custom_components/{domain}/manifest.json")), set())
+        for domain in domains}
+
+
+def _unused(domain: str = "old_sprinkler") -> Finding:
+    return _finding("tidy", "integration_unused", "integration", domain, "remove_unused_integration",
+                    params={"unchanged_days": 40})
+
+
+async def test_integration_remove_deletes_only_that_folder_after_approval(hass, config, data, admin):
+    folder, kept = _custom(config, "old_sprinkler"), _custom(config, "new_sprinkler")
+    _write(config, "configuration.yaml", "default_config:\n")
+    await _know(hass, config, "old_sprinkler", "new_sprinkler")
+    finding = await _offered(hass, data, _unused())
+    assert finding.fix["kind"] == "security_integration_remove" and finding.manual is None
+    key = await _grant(hass, data, admin, finding)
+    _result, outcome, approval = await _queue(hass, data, key, "integration_remove", "old_sprinkler")
+    assert outcome == "pending_approval" and os.path.isdir(folder)
+    preview = approval["diff"]["preview"]
+    assert (preview["files"], preview["restorable"], preview["folder"]) == (3, False, "custom_components/old_sprinkler")
+    result, outcome, _ = await _approve(hass, data, key, approval)
+    assert outcome == "allowed", result
+    assert not os.path.exists(folder) and os.path.isdir(kept) and not data.health.restart_pending
+
+
+async def test_a_folder_changed_after_review_is_not_deleted(hass, config, data, admin):
+    folder = _custom(config, "old_sprinkler")
+    _write(config, "configuration.yaml", "default_config:\n")
+    await _know(hass, config, "old_sprinkler")
+    key = await _grant(hass, data, admin, await _offered(hass, data, _unused()))
+    _result, _outcome, approval = await _queue(hass, data, key, "integration_remove", "old_sprinkler")
+    path = os.path.join(folder, "__init__.py")
+    old = os.stat(path).st_mtime
+    _write(config, "custom_components/old_sprinkler/__init__.py", "# mine\n")
+    os.utime(path, (old, old))
+    result, outcome, _ = await _approve(hass, data, key, approval)
+    assert outcome != "allowed", result
+    assert os.path.exists(path)
+
+
+@pytest.mark.parametrize("case", ["yaml", "loaded", "entry", "recent", "dependency", "link", "linked_into", "guardrail", "store"])
+async def test_integration_remove_stays_manual_when_the_folder_may_be_needed(hass, config, data, case):
+    folder = _custom(config, "old_sprinkler", days=1 if case == "recent" else 40)
+    _custom(config, "garden", **({"dependencies": ["old_sprinkler"]} if case == "dependency" else {}))
+    _write(config, "configuration.yaml", "old_sprinkler:\n" if case == "yaml" else "default_config:\n")
+    if case == "link":
+        moved = os.path.join(config, "elsewhere")
+        os.rename(folder, moved)
+        os.symlink(moved, folder)
+    elif case == "linked_into":
+        garden = os.path.join(config, "custom_components", "garden")
+        os.rename(garden, os.path.join(folder, "garden"))
+        os.symlink(os.path.join(folder, "garden"), garden)
+        os.utime(folder, (time.time() - 40 * 86400,) * 2)
+    await _know(hass, config, "old_sprinkler", "garden")
+    if case == "loaded":
+        hass.config.components.add("old_sprinkler")
+    elif case == "entry":
+        MockConfigEntry(domain="old_sprinkler").add_to_hass(hass)
+    elif case == "store":
+        hass.config.components.add("marketplace")  # set up, but its list cannot be read
+    elif case == "guardrail":
+        hass.data[DOMAIN] = data
+        await data.rules.async_set(hass, "integrations", "old_sprinkler", "read_only")
+    finding = await _offered(hass, data, _unused())
+    assert finding.fix is None and finding.manual == "remove_unused_integration"
+    assert os.path.exists(os.path.join(folder, "manifest.json"))
+
+
+async def test_an_integration_the_marketplace_installed_is_uninstalled_there(hass, config, data, monkeypatch):
+    _custom(config, "old_sprinkler")
+    _custom(config, "old_pump")
+    _write(config, "configuration.yaml", "default_config:\n")
+    await _know(hass, config, "old_sprinkler", "old_pump")
+    hass.config.components.add("marketplace")
+
+    async def listed(_hass, command, _payload, **_kwargs):
+        assert command == "marketplace/repositories/list"
+        return [{"domain": "old_sprinkler", "installed": True}, {"domain": "old_pump", "installed": False}]
+
+    monkeypatch.setattr(integration_remove, "async_ws_command", listed)
+    assert (await _offered(hass, data, _unused())).fix is None
+    assert (await _offered(hass, data, _unused("old_pump"))).fix["target"] == "integration_remove:old_pump"
 
 
 # YAML template entries (an agent fix through patch_yaml_config) --------------------------------

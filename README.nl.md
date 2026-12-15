@@ -17,19 +17,20 @@ Phoenix MCP Pro is [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) zon
 
 ## Installeren
 
-Pro vervangt de Marketplace-editie; de twee kunnen niet naast elkaar worden geïnstalleerd. De Marketplace de-installeert Phoenix MCP pas nadat je de integratie hebt verwijderd. Als je de integratie verwijdert, worden je toegangssleutels ingetrokken en je AI-provideraccounts verwijderd. Ook worden de instellingen voor de Gezondheidscheck, Spraakagent, Assist, AI-taken en beslissingsprovider gewist. Vangrails, andere instellingen, logboeken en wijzigingsgeschiedenis blijven behouden, en Pro neemt ze over.
+Pro vervangt de Marketplace-editie; de twee kunnen niet naast elkaar worden geïnstalleerd. De Marketplace de-installeert Phoenix MCP pas nadat je de integratie hebt verwijderd. Bij het verwijderen verdwijnen normaal je toegangssleutels, AI-provideraccounts en veel instellingen. Stap 1 bewaart ze een dag, en Pro neemt ze over.
 
-Als je de Marketplace-editie niet hebt geïnstalleerd, ga dan naar stap 3.
+Als je de Marketplace-editie niet hebt geïnstalleerd, ga dan naar stap 4.
 
-1. Verwijder onder Instellingen > Apparaten en diensten de integratie Phoenix MCP.
-2. Open Phoenix MCP in de Marketplace en de-installeer het.
-3. Open in de Marketplace **Via link toevoegen**, vul `https://github.com/leecaochang/Phoenix-MCP-Pro` in als **GitHub-link** en selecteer **Toevoegen**.
-4. Installeer Phoenix MCP Pro en herstart daarna Home Assistant.
-5. Voeg onder Instellingen > Apparaten en diensten Phoenix MCP toe. Voeg daarna je AI-provideraccounts opnieuw toe en maak voor elke app een nieuwe toegangssleutel.
+1. Open in het Phoenix-paneel Instellingen > Veiligheid, selecteer **Instellingen behouden** en typ `KEEP` om te bevestigen.
+2. Verwijder onder Instellingen > Apparaten en diensten de integratie Phoenix MCP. Als Home Assistant vraagt of je het ook wilt de-installeren, selecteer je **Verwijderen** en sla je stap 3 over.
+3. Open Phoenix MCP in de Marketplace en de-installeer het.
+4. Open in de Marketplace **Via link toevoegen**, vul `https://github.com/leecaochang/Phoenix-MCP-Pro` in als **GitHub-link** en selecteer **Toevoegen**.
+5. Installeer Phoenix MCP Pro en herstart daarna Home Assistant.
+6. Voeg onder Instellingen > Apparaten en diensten Phoenix MCP toe.
 
 Instellingen > Algemeen > Over in het Phoenix-paneel toont welke editie actief is.
 
-Om terug te gaan, verwijder je de integratie, de-installeer je Phoenix MCP Pro in de Marketplace en installeer je Phoenix MCP. Herstart daarna Home Assistant, voeg de integratie toe en stel je accounts en sleutels opnieuw in.
+Om terug te gaan, selecteer je opnieuw **Instellingen behouden** en verwijder je de integratie. De-installeer Phoenix MCP Pro in de Marketplace en installeer Phoenix MCP. Herstart daarna Home Assistant en voeg de integratie toe.
 
 ## Versies
 

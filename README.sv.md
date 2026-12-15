@@ -17,19 +17,20 @@ Phoenix MCP Pro är [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) ut
 
 ## Installation
 
-Pro ersätter Marketplace-utgåvan; de två kan inte installeras sida vid sida. Marketplace avinstallerar Phoenix MCP först när du har raderat dess integration. När du raderar integrationen återkallas dina åtkomstnycklar och dina AI-leverantörskonton tas bort. Det rensar också inställningarna för Hälsokontroll, Röstagent, Assist, AI-uppgifter och beslutsleverantör. Skyddsräcken, andra inställningar, loggar och ändringshistorik finns kvar, och Pro tar över dem.
+Pro ersätter Marketplace-utgåvan; de två kan inte installeras sida vid sida. Marketplace avinstallerar Phoenix MCP först när du har raderat dess integration. Raderingen tar normalt bort dina åtkomstnycklar, AI-leverantörskonton och många inställningar. Steg 1 behåller dem i ett dygn, och Pro tar över dem.
 
-Om du inte har installerat Marketplace-utgåvan går du direkt till steg 3.
+Om du inte har installerat Marketplace-utgåvan går du direkt till steg 4.
 
-1. Radera integrationen Phoenix MCP under Inställningar > Enheter och tjänster.
-2. Öppna Phoenix MCP i Marketplace och avinstallera det.
-3. Öppna **Lägg till från länk** i Marketplace, ange `https://github.com/leecaochang/Phoenix-MCP-Pro` som **GitHub länk** och välj **Lägg till**.
-4. Installera Phoenix MCP Pro och starta sedan om Home Assistant.
-5. Lägg till Phoenix MCP under Inställningar > Enheter och tjänster. Lägg sedan till dina AI-leverantörskonton igen och skapa en ny åtkomstnyckel för varje app.
+1. Öppna Inställningar > Säkerhet i Phoenix-panelen, välj **Behåll inställningar** och skriv `KEEP` för att bekräfta.
+2. Radera integrationen Phoenix MCP under Inställningar > Enheter och tjänster. Om Home Assistant frågar om det också ska avinstalleras väljer du **Avinstallera** och hoppar över steg 3.
+3. Öppna Phoenix MCP i Marketplace och avinstallera det.
+4. Öppna **Lägg till från länk** i Marketplace, ange `https://github.com/leecaochang/Phoenix-MCP-Pro` som **GitHub länk** och välj **Lägg till**.
+5. Installera Phoenix MCP Pro och starta sedan om Home Assistant.
+6. Lägg till Phoenix MCP under Inställningar > Enheter och tjänster.
 
 Inställningar > Allmänt > Om i Phoenix-panelen visar vilken utgåva som körs.
 
-För att gå tillbaka raderar du integrationen, avinstallerar Phoenix MCP Pro i Marketplace och installerar Phoenix MCP. Starta sedan om Home Assistant, lägg till integrationen och konfigurera dina konton och nycklar igen.
+För att gå tillbaka väljer du **Behåll inställningar** igen och raderar integrationen. Avinstallera Phoenix MCP Pro i Marketplace och installera Phoenix MCP. Starta sedan om Home Assistant och lägg till integrationen.
 
 ## Versioner
 

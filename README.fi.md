@@ -17,19 +17,20 @@ Phoenix MCP Pro on [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) ilm
 
 ## Asennus
 
-Pro korvaa Marketplace-painoksen; niitä ei voi asentaa rinnakkain. Marketplace poistaa Phoenix MCP:n asennuksen vasta, kun olet poistanut sen integraation. Integraation poistaminen mitätöi käyttöavaimesi ja poistaa tekoälypalveluntarjoajien tilisi. Se tyhjentää myös kuntotarkastuksen, ääniagentin, Assistin, tekoälytehtävien ja päätöstarjoajan asetukset. Suojakaiteet, muut asetukset, lokit ja muutoshistoria säilyvät, ja Pro ottaa ne käyttöön.
+Pro korvaa Marketplace-painoksen; niitä ei voi asentaa rinnakkain. Marketplace poistaa Phoenix MCP:n asennuksen vasta, kun olet poistanut sen integraation. Poistaminen hävittää yleensä käyttöavaimesi, tekoälypalveluntarjoajien tilit ja monia asetuksia. Vaihe 1 säilyttää ne vuorokauden, ja Pro ottaa ne käyttöön.
 
-Jos et ole asentanut Marketplace-painosta, siirry suoraan vaiheeseen 3.
+Jos et ole asentanut Marketplace-painosta, siirry suoraan vaiheeseen 4.
 
-1. Poista Phoenix MCP -integraatio kohdasta Asetukset > Laitteet & palvelut.
-2. Avaa Phoenix MCP Marketplacessa ja poista sen asennus.
-3. Avaa Marketplacessa **Lisää linkistä**, kirjoita `https://github.com/leecaochang/Phoenix-MCP-Pro` kohtaan **GitHub-linkki** ja valitse **Lisää**.
-4. Asenna Phoenix MCP Pro ja käynnistä sitten Home Assistant uudelleen.
-5. Lisää Phoenix MCP kohdassa Asetukset > Laitteet & palvelut. Lisää sitten tekoälypalveluntarjoajien tilisi uudelleen ja luo uusi käyttöavain jokaiselle sovellukselle.
+1. Avaa Phoenix-paneelissa Asetukset > Turvallisuus, valitse **Säilytä asetukset** ja vahvista kirjoittamalla `KEEP`.
+2. Poista Phoenix MCP -integraatio kohdasta Asetukset > Laitteet & palvelut. Jos Home Assistant kysyy, poistetaanko myös sen asennus, valitse **Poista** ja ohita vaihe 3.
+3. Avaa Phoenix MCP Marketplacessa ja poista sen asennus.
+4. Avaa Marketplacessa **Lisää linkistä**, kirjoita `https://github.com/leecaochang/Phoenix-MCP-Pro` kohtaan **GitHub-linkki** ja valitse **Lisää**.
+5. Asenna Phoenix MCP Pro ja käynnistä sitten Home Assistant uudelleen.
+6. Lisää Phoenix MCP kohdassa Asetukset > Laitteet & palvelut.
 
 Phoenix-paneelin kohta Asetukset > Yleiset > Tietoja näyttää, mikä painos on käytössä.
 
-Palataksesi takaisin poista integraatio, poista Phoenix MCP Pro -integraation asennus Marketplacessa ja asenna Phoenix MCP. Käynnistä sitten Home Assistant uudelleen, lisää integraatio ja määritä tilisi ja avaimesi uudelleen.
+Palataksesi takaisin valitse jälleen **Säilytä asetukset** ja poista integraatio. Poista Phoenix MCP Pro -integraation asennus Marketplacessa ja asenna Phoenix MCP. Käynnistä sitten Home Assistant uudelleen ja lisää integraatio.
 
 ## Versiot
 

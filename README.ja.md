@@ -17,19 +17,20 @@ Phoenix MCP Pro は、Home Assistant の Marketplace の制限を受けない [P
 
 ## インストール
 
-Pro は Marketplace エディションを置き換えるため、両方を同時にインストールすることはできません。Marketplace で Phoenix MCP をアンインストールできるのは、その統合を削除した後だけです。統合を削除すると、アクセスキーは取り消され、AI プロバイダーアカウントは削除されます。ヘルスチェック、音声エージェント、アシスト、AI タスク、判断プロバイダーの設定も消去されます。ガードレール、その他の設定、ログ、変更履歴は残り、Pro がそのまま引き継ぎます。
+Pro は Marketplace エディションを置き換えるため、両方を同時にインストールすることはできません。Marketplace で Phoenix MCP をアンインストールできるのは、その統合を削除した後だけです。通常、統合を削除すると、アクセスキー、AI プロバイダーアカウント、多くの設定が消去されます。手順 1 を行うと一日保持され、Pro がそのまま引き継ぎます。
 
-Marketplace エディションをインストールしていない場合は、手順 3 に進んでください。
+Marketplace エディションをインストールしていない場合は、手順 4 に進んでください。
 
-1. 設定 > デバイスとサービス で Phoenix MCP の統合を削除します。
-2. Marketplace で Phoenix MCP を開き、アンインストールします。
-3. Marketplace で**リンクから追加**を開き、**GitHubリンク**に `https://github.com/leecaochang/Phoenix-MCP-Pro` を入力して**追加**を選択します。
-4. Phoenix MCP Pro をインストールし、Home Assistant を再起動します。
-5. 設定 > デバイスとサービス で Phoenix MCP を追加します。その後、AI プロバイダーアカウントをもう一度追加し、アプリごとに新しいアクセスキーを作成します。
+1. Phoenix パネルで 設定 > 安全性 を開き、**設定を保持**を選択し、`KEEP` と入力して確認します。
+2. 設定 > デバイスとサービス で Phoenix MCP の統合を削除します。アンインストールもするかどうかを Home Assistant に尋ねられたら、**アンインストール**を選択し、手順 3 を省略します。
+3. Marketplace で Phoenix MCP を開き、アンインストールします。
+4. Marketplace で**リンクから追加**を開き、**GitHubリンク**に `https://github.com/leecaochang/Phoenix-MCP-Pro` を入力して**追加**を選択します。
+5. Phoenix MCP Pro をインストールし、Home Assistant を再起動します。
+6. 設定 > デバイスとサービス で Phoenix MCP を追加します。
 
 Phoenix パネルの 設定 > 一般 > 概要 で、実行中のエディションを確認できます。
 
-元に戻すには、統合を削除し、Marketplace で Phoenix MCP Pro をアンインストールして、Phoenix MCP をインストールします。その後 Home Assistant を再起動し、統合を追加して、アカウントとキーを設定し直します。
+元に戻すには、もう一度**設定を保持**を選択して統合を削除します。Marketplace で Phoenix MCP Pro をアンインストールし、Phoenix MCP をインストールします。その後 Home Assistant を再起動し、統合を追加します。
 
 ## バージョン
 

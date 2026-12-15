@@ -17,19 +17,20 @@ Phoenix MCP Pro er [Phoenix MCP](https://github.com/leecaochang/Phoenix-MCP) ude
 
 ## Installation
 
-Pro erstatter Marketplace-udgaven; de to kan ikke installeres side om side. Marketplace afinstallerer først Phoenix MCP, når du har slettet dens integration. Når du sletter integrationen, tilbagekaldes dine adgangsnøgler, og dine AI-udbyderkonti fjernes. Det rydder også indstillingerne for Sundhedstjek, Stemmeagent, Assist, AI-opgaver og beslutningsudbyderen. Rækværker, andre indstillinger, logge og ændringshistorik bevares, og Pro overtager dem.
+Pro erstatter Marketplace-udgaven; de to kan ikke installeres side om side. Marketplace afinstallerer først Phoenix MCP, når du har slettet dens integration. Sletningen fjerner normalt dine adgangsnøgler, AI-udbyderkonti og mange indstillinger. Trin 1 beholder dem i et døgn, og Pro overtager dem.
 
-Hvis du ikke har installeret Marketplace-udgaven, så gå direkte til trin 3.
+Hvis du ikke har installeret Marketplace-udgaven, så gå direkte til trin 4.
 
-1. Slet integrationen Phoenix MCP under Indstillinger > Enheder & tjenester.
-2. Åbn Phoenix MCP i Marketplace, og afinstallér det.
-3. Åbn **Tilføj fra link** i Marketplace, indtast `https://github.com/leecaochang/Phoenix-MCP-Pro` som **GitHub-link**, og vælg **Tilføj**.
-4. Installér Phoenix MCP Pro, og genstart derefter Home Assistant.
-5. Tilføj Phoenix MCP under Indstillinger > Enheder & tjenester. Tilføj derefter dine AI-udbyderkonti igen, og opret en ny adgangsnøgle til hver app.
+1. Åbn Indstillinger > Sikkerhed i Phoenix-panelet, vælg **Behold indstillinger**, og skriv `KEEP` for at bekræfte.
+2. Slet integrationen Phoenix MCP under Indstillinger > Enheder & tjenester. Hvis Home Assistant spørger, om det også skal afinstalleres, så vælg **Afinstallér**, og spring trin 3 over.
+3. Åbn Phoenix MCP i Marketplace, og afinstallér det.
+4. Åbn **Tilføj fra link** i Marketplace, indtast `https://github.com/leecaochang/Phoenix-MCP-Pro` som **GitHub-link**, og vælg **Tilføj**.
+5. Installér Phoenix MCP Pro, og genstart derefter Home Assistant.
+6. Tilføj Phoenix MCP under Indstillinger > Enheder & tjenester.
 
 Indstillinger > Generelt > Om i Phoenix-panelet viser, hvilken udgave der kører.
 
-For at skifte tilbage skal du slette integrationen, afinstallere Phoenix MCP Pro i Marketplace og installere Phoenix MCP. Genstart derefter Home Assistant, tilføj integrationen, og konfigurér dine konti og nøgler igen.
+For at skifte tilbage skal du vælge **Behold indstillinger** igen og slette integrationen. Afinstallér Phoenix MCP Pro i Marketplace, og installér Phoenix MCP. Genstart derefter Home Assistant, og tilføj integrationen.
 
 ## Versioner
 

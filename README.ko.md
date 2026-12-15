@@ -17,19 +17,20 @@ Phoenix MCP Pro는 Home Assistant Marketplace의 제한이 없는 [Phoenix MCP](
 
 ## 설치
 
-Pro는 Marketplace 에디션을 대체하며, 두 에디션을 함께 설치할 수는 없습니다. Marketplace에서는 통합 구성 요소를 삭제한 후에만 Phoenix MCP를 제거할 수 있습니다. 통합 구성 요소를 삭제하면 액세스 키가 철회되고 AI 제공업체 계정이 제거됩니다. 상태 점검, 음성 에이전트, Assist, AI 작업, 결정 제공업체의 설정도 지워집니다. 가드레일, 기타 설정, 로그, 변경 내역은 유지되며 Pro가 이어서 사용합니다.
+Pro는 Marketplace 에디션을 대체하며, 두 에디션을 함께 설치할 수는 없습니다. Marketplace에서는 통합 구성 요소를 삭제한 후에만 Phoenix MCP를 제거할 수 있습니다. 통합 구성 요소를 삭제하면 보통 액세스 키, AI 제공업체 계정, 많은 설정이 제거됩니다. 1단계를 거치면 하루 동안 유지되며 Pro가 이어서 사용합니다.
 
-Marketplace 에디션을 설치하지 않았다면 3단계로 건너뛰세요.
+Marketplace 에디션을 설치하지 않았다면 4단계로 건너뛰세요.
 
-1. 설정 > 기기 및 서비스에서 Phoenix MCP 통합 구성 요소를 삭제합니다.
-2. Marketplace에서 Phoenix MCP를 열고 제거합니다.
-3. Marketplace에서 **링크로 추가**를 열고 **GitHub 링크**에 `https://github.com/leecaochang/Phoenix-MCP-Pro`를 입력한 다음 **추가**를 선택합니다.
-4. Phoenix MCP Pro를 설치한 다음 Home Assistant를 다시 시작합니다.
-5. 설정 > 기기 및 서비스에서 Phoenix MCP를 추가합니다. 그런 다음 AI 제공업체 계정을 다시 추가하고 앱마다 새 액세스 키를 만듭니다.
+1. Phoenix 패널에서 설정 > 안전을 열고 **설정 유지**를 선택한 다음 `KEEP`을 입력해 확인합니다.
+2. 설정 > 기기 및 서비스에서 Phoenix MCP 통합 구성 요소를 삭제합니다. Home Assistant가 설치도 제거할지 물으면 **제거**를 선택하고 3단계를 건너뜁니다.
+3. Marketplace에서 Phoenix MCP를 열고 제거합니다.
+4. Marketplace에서 **링크로 추가**를 열고 **GitHub 링크**에 `https://github.com/leecaochang/Phoenix-MCP-Pro`를 입력한 다음 **추가**를 선택합니다.
+5. Phoenix MCP Pro를 설치한 다음 Home Assistant를 다시 시작합니다.
+6. 설정 > 기기 및 서비스에서 Phoenix MCP를 추가합니다.
 
 Phoenix 패널의 설정 > 일반 > 정보에서 실행 중인 에디션을 확인할 수 있습니다.
 
-되돌리려면 통합 구성 요소를 삭제하고 Marketplace에서 Phoenix MCP Pro를 제거한 다음 Phoenix MCP를 설치합니다. 그런 다음 Home Assistant를 다시 시작하고 통합 구성 요소를 추가한 후 계정과 키를 다시 설정합니다.
+되돌리려면 다시 **설정 유지**를 선택하고 통합 구성 요소를 삭제합니다. Marketplace에서 Phoenix MCP Pro를 제거하고 Phoenix MCP를 설치합니다. 그런 다음 Home Assistant를 다시 시작하고 통합 구성 요소를 추가합니다.
 
 ## 버전
 

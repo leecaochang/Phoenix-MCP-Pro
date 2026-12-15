@@ -242,6 +242,21 @@ async def test_only_files_configuration_yaml_loads_are_writable(hass, config, fi
     assert _read(config, "notes.yaml") == "a: 1\n" and _read(config, "secrets.yaml") is None
 
 
+@pytest.mark.parametrize("tool", ["set_yaml_config", "patch_yaml_config"])
+async def test_an_absolute_path_gets_the_reads_answer(hass, config, tool):
+    """The relative form, as get_yaml_config gives it, and nothing written."""
+    absolute = os.path.join(config, "templates.yaml")
+    if tool == "set_yaml_config":
+        content, outcome, _ = await _set(hass, _key(), _data(), file=absolute, content="a: 2\n", expected_hash="")
+    else:
+        content, outcome, _ = await _patch(hass, _key(), _data(), key_path="a", content="2", file=absolute,
+                                           expected_hash=_hash(config, "templates.yaml"))
+    read, _, _ = await _call_tool("get_yaml_config", {"file": absolute}, _key(cap_yaml_edit="allow"), hass, _data())
+    assert outcome == "denied"
+    assert _text(content).startswith(_text(read)) and "pass 'templates.yaml'" in _text(read)
+    assert _read(config, "templates.yaml") == TEMPLATES
+
+
 @pytest.mark.parametrize("configuration,file", [
     ("http: !include http.yaml\n", "http.yaml"),
     ("homeassistant:\n  packages: !include_dir_named packages\n", "packages/kitchen.yaml"),

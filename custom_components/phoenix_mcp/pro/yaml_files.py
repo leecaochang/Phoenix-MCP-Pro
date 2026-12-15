@@ -49,7 +49,7 @@ from ..tool_common import (
 from ..tool_contracts import handler_arguments
 from ..tool_input import nested_argument_error, str_list_arg
 from ..tools.authoring import _scene_gate_capability, _unowned_scene_members, _unwritable_scene_members
-from ..tools.config_files import _file_change_hash, _resolve_yaml_read_path
+from ..tools.config_files import _file_change_hash, _resolve_yaml_read_path, absolute_path_refusal
 from ..yaml_includes import CONFIGURATION_YAML, YAML_READ_ERRORS, YamlParseError, with_line_ending
 from . import yaml_patch
 from .files import _read, apply_file, file_snapshot, keeping_permissions
@@ -115,7 +115,8 @@ async def _locate_yaml_target(hass: HomeAssistant, file_arg: Any, tool: str) -> 
     """(refusal, target, rel, current text) for a write: jail, placement, then a whole read."""
     resolved = await resolve_target(hass, file_arg)
     if resolved is None:
-        return (_tool_refused_before_write(_OUTSIDE), "denied", tool), "", "", None
+        answer = absolute_path_refusal(hass, file_arg) or _OUTSIDE
+        return (_tool_refused_before_write(answer), "denied", tool), "", "", None
     target, rel = resolved
     if refusal := await placement_refusal(hass, target, rel, tool):
         return refusal, target, rel, None

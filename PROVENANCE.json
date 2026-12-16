@@ -1,6 +1,6 @@
 {
   "core_repository": "https://github.com/leecaochang/Phoenix-MCP",
-  "core_commit": "47a780f933850c3b6cf0ff4899ec1a7062affc3f",
+  "core_commit": "2536de2077d6eabb693effba571f690e7694ccd6",
   "version": "3.0.0",
   "files": {
     "__init__.py": "019ebad75f413a038c211ca660ff0b165b69a2016386affc9a384e94ebc3c767",
@@ -287,7 +287,7 @@
     "template_worker.py": "e4f047f6008de7f0e6ec917d454bd20b6a1cb9d22c8f9caf18158f046c5cfafd",
     "time_text.py": "aa720137f9ac57398fc6cf49de60f198247ee06df85ff4c775dc73058085beac",
     "tool_catalog.py": "e1a8b1ec8aeb729e211fb25c869125a25a4825b2f990b0c117acc4ab0714c82e",
-    "tool_common.py": "9d89e270d15b43d76a204c5d11aea0d1e47a10720141b35705820cab92e6cf5c",
+    "tool_common.py": "9af851ff10536e07bd5686e0af5f85d40773c234fba011995cfe9b5c8792ebb7",
     "tool_contracts.py": "4ae84eb5441a1c984dc9d84d355fdca50f33deef1961f0e67e703d88ba7549a1",
     "tool_defs.py": "77f93e21bd38daf438c546a4f4a53a49fef21c7ce2c856eb61729445cf2a57a5",
     "tool_dispatch.py": "a6b7e1f46aa9448e35fefc247fdcd6ca1a9a8f648b38319adf7969e85cf6abb8",
@@ -311,7 +311,7 @@
     "tools/energy.py": "5b28210ae4fa0dbd77835b23684ce1b0bc727b893c7c682846399ddc231f8406",
     "tools/esphome.py": "7c2a78118f1204c05b4867c423e6204ce4796e5d4bfd7fed05ce3b117890d9e9",
     "tools/flow_driver.py": "cfdc250144cd0315cc5fe55705a3160eb28b629f99877ce4ff49f566d5e88585",
-    "tools/helper.py": "5c4dc2ecdf46964ae26d68d5f31f4f8b37a938481f0e4d3545c468f0ef7e7010",
+    "tools/helper.py": "cfdc4a27b7400008356e9a36ec32e43db85ac58566e24499bbf85423b3e35f03",
     "tools/helper_delete.py": "83d866d85d85f48a11db1e1c922dce399dba7c9d69e6800fa70bdc049777ed75",
     "tools/history.py": "e4e6a5bddcdcaa08d073542adecfaaad5b0a242add674eaf618f48da1a66e8b2",
     "tools/host_files.py": "f9962ccf2ed029f230d08784dbd75311e3be0e68947d67d2a91b7bae6323f649",

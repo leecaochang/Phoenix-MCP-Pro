@@ -1462,6 +1462,20 @@ async def test_resource_remove_takes_the_stored_copy_outside_the_store(hass, con
     assert again.fix is None
 
 
+def test_of_two_copies_the_one_the_marketplace_updates_stays():
+    """The first copy under /local/community/ is rewritten on every update, wherever it is listed."""
+    remove = health_repairs._duplicate_to_remove
+    community, older = "/local/community/a/a.js?v=1-3.0.0", "/hacsfiles/a/a.js?hacstag=12"
+    for other in ("/local/a.js", older, "/local/community/a/a.js?hacstag=12"):
+        assert remove([community, other]) == other
+    assert remove(["/local/a.js", community]) == "/local/a.js"
+    assert remove([older, community]) == older
+    assert remove([older, "/hacsfiles/a/a.js?hacstag=13"]) == "/hacsfiles/a/a.js?hacstag=13"
+    # Two installed cards that only share a file name: the Marketplace would add either one back.
+    assert remove(["/local/community/a/card-x.js", "/local/community/b/card-x.js"]) is None
+    assert remove(["/hacsfiles/a/card-x.js", "/local/community/b/card-x.js"]) is None
+
+
 def test_of_two_copies_the_one_outside_the_store_goes():
     assert health_repairs._duplicate_to_remove(["/hacsfiles/a/a.js", "/local/a.js"]) == "/local/a.js"
     assert health_repairs._duplicate_to_remove(["/local/a.js", "/hacsfiles/a/a.js"]) == "/local/a.js"

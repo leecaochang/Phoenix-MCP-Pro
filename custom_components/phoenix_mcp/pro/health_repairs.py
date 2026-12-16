@@ -426,13 +426,31 @@ async def _resource_remove(target: str, hass: HomeAssistant, data: Any, finding:
     return _StoredResourceRemoval(plan, url)
 
 
+# Where the Marketplace serves the cards it installs, the address it keeps up to date first.
+_STORE_PREFIXES = ("/local/community/", "/hacsfiles/")
+
+
 def _duplicate_to_remove(urls: list[str]) -> str | None:
-    """Of two addresses loading one card, the one to remove: the copy outside the store's folder, else the
-    later one. Three or more are left to the administrator."""
+    """Of two addresses loading one card, the one to remove: never the copy the Marketplace keeps up to date.
+
+    That is the first one under ``/local/community/``, which every update of the card rewrites and adds
+    back when it is gone. One still under the older ``/hacsfiles/`` address comes next, since a start
+    moves it there, and otherwise the first stays. Two installed cards that share a file name, in folders
+    of their own, and three or more addresses are left to the administrator.
+    """
     if len(urls) != 2:
         return None
-    store = [url for url in urls if url.startswith("/hacsfiles/")]
-    return urls[0] if len(store) == 1 and store[0] == urls[1] else urls[1]
+    installed = [url for prefix in _STORE_PREFIXES for url in urls if url.startswith(prefix)]
+    if len(installed) == 2 and len({_store_folder(url) for url in installed}) == 2:
+        return None
+    kept = installed[0] if installed else urls[0]
+    return next(url for url in urls if url != kept)
+
+
+def _store_folder(url: str) -> str:
+    """The folder under www/community a store address loads from: one per installed card."""
+    prefix = next(prefix for prefix in _STORE_PREFIXES if url.startswith(prefix))
+    return url.removeprefix(prefix).split("/", 1)[0].lower()
 
 
 @dataclass(frozen=True)

@@ -462,8 +462,15 @@ async def _execute_delete_esphome_yaml(
         if err.error_code == "not_found":
             return _tool_refused_before_write(_ESPHOME_NOT_FOUND), "not_found", f"esphome:{rel}"
         if err.error_code in _ESPHOME_REFUSED_CODES:
-            return _esphome_refused(f"The ESPHome Device Builder refused to archive the file ({err.error_code}); "
-                                    "nothing was archived.", rel)
+            message = f"The ESPHome Device Builder refused to archive the file ({err.error_code}); nothing was archived."
+            # Only an argument refusal is relayed, such as a device below devices/: a precondition one carries a diff.
+            if err.details and err.error_code == "invalid_args":
+                values = await hass.async_add_executor_job(esphome_tools._esphome_scrub_values, hass, path)
+                view = esphome_tools._esphome_entity_view(access_key, hass)
+                details = await hass.async_add_executor_job(
+                    esphome_tools._esphome_builder_text, err.details, values, view, hass)
+                message += f" Details: {details[:512]}"
+            return _esphome_refused(message, rel)
         return await _esphome_archive_uncertain(hass, path, rel, err.error_code)
     except BuilderAuthRequired as err:
         return esphome_tools._builder_refusal(err, f"esphome:{rel}")

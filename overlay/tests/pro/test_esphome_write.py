@@ -774,6 +774,20 @@ async def test_archive_is_refused_while_a_build_runs_and_after_a_change_while_pe
     assert _read(esphome_dir / FILE) == DEVICE_YAML + "logger:\n"
 
 
+@pytest.mark.parametrize(("code", "relayed"), [("invalid_args", True), ("precondition_failed", False)])
+async def test_an_archive_refusal_relays_only_an_argument_reason_scrubbed(hass, esphome_dir, code, relayed):
+    """The Builder refuses to archive a device below devices/; its reason is relayed, a diff never is."""
+    def archive(args):
+        raise BuilderCommandError(code, "Archiving is not supported yet here, near REALAPIKEY123456=")
+
+    builder = Builder(esphome_dir, **{"devices/archive": archive})
+    result = await _run("delete_esphome_yaml", {"file": FILE}, _key(), hass, _data(), builder)
+    text = _text(result[0])
+    assert result[1] == "invalid_request" and "nothing was archived" in text
+    assert ("not supported yet" in text) is relayed and "REALAPIKEY123456=" not in text
+    assert _read(esphome_dir / FILE) == DEVICE_YAML
+
+
 async def test_a_file_changed_just_before_the_archive_is_not_archived(hass, esphome_dir):
     """devices/archive takes no expected text, so the file is compared once more right before it."""
     calls = []

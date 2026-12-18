@@ -1,6 +1,6 @@
 {
   "core_repository": "https://github.com/leecaochang/Phoenix-MCP",
-  "core_commit": "66e3789af6572095511651e5aa9dcfa90ffcb9cc",
+  "core_commit": "465774bb7a53842c47f13d6acc6c58aef336d768",
   "version": "3.0.0",
   "files": {
     "__init__.py": "9c6a1580739ea3539e39f2ada6651003a133dce96e16164d3c795a58ae856759",
@@ -168,7 +168,7 @@
     "household_authority.py": "1533b184d66dba377e7a934392fc1661804f2863193aed3665d3e510ba8d445f",
     "llm/__init__.py": "74b112e4bb6b95d7e9de55f0671140bb2dce3927a3f86617a74a5dfa74965d54",
     "llm/accounts.py": "ba81b34cf65e7a27ba1c22cb15f3357256b4db8307555a9636e6140dc55ba2b3",
-    "llm/base.py": "45adde3741eedc4e094136c8c15425de073f76dd78a56e8860c585a869aaa68a",
+    "llm/base.py": "ebbe8055fd5e62966a88be4a9b4ded4023c68dd551c670adf56dcb91cf94bc79",
     "llm/factory.py": "321028ff2221abab9f71ce5d80a2cfc00fe4cf6e6066921e94dbb82ce1ac1c6f",
     "llm/image_generation.py": "fa615a9e44f599fc112d551deee8c5b447afbdf7cd2518167b3412f3007c9929",
     "llm/probes.py": "ad938275e59ade196ae05eddfc2f920fa325b1985a50cc5642a1f5c1ce81f7a9",

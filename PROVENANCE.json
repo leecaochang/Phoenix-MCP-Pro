@@ -1,6 +1,6 @@
 {
   "core_repository": "https://github.com/leecaochang/Phoenix-MCP",
-  "core_commit": "0a7e4b3affbcf55091b2abd49e4afebb366ff9ae",
+  "core_commit": "8c20042eb4d17fd4377a6e4bc8301e89c270ab70",
   "version": "3.1.0",
   "files": {
     "__init__.py": "9c6a1580739ea3539e39f2ada6651003a133dce96e16164d3c795a58ae856759",
@@ -234,7 +234,7 @@
     "rate_limiter.py": "84af6cdef9dc61430263d2db36eb41ef4a6125ec68634e76b00961791612c9a9",
     "recorder_queries.py": "93a4169ec3841d0f7a50eed0730ac302878314d611eeb8aae695edbc5fead867",
     "recovery_storage.py": "76668de424afec229afb2fa65e102b05acb21dbc58869e67f37ecb30118179cc",
-    "redaction.py": "411c7bf9890d92785f7720ffd39407d7abc5e1102b2a227457392cd7fe4325ca",
+    "redaction.py": "58b595d3ba87b8356b2f652882de9815d0ab0c958f6a9c831c4dad04ee8a47ef",
     "removal.py": "6c2477e27ddcd5c54f1995c0a6b7c42f3cb5e67ebe4ed4ac215e54d05d7a4d4d",
     "repair_text.py": "bbb203824fbb8cdb674795d4aeac1945171671581392f816e402a44f5088bd99",
     "request_authority.py": "3ac09da718432fa61060f2f883e303362f6fd48580a39779b7191fc8cda045e1",
